@@ -61,6 +61,10 @@ test-integration:
 	$(UV) run --frozen --all-packages python .github/scripts/validate_test_build.py
 	$(UV) run --frozen --all-packages pytest -m integration $(PYTEST_ARGS)
 
+.PHONY: test-e2e
+test-e2e: ## Run the dispatch e2e suite against a live AO + Execution Plane deployment
+	$(UV) run --frozen --all-packages pytest tests/e2e -v -m e2e
+
 .PHONY: test-all
 test-all:
 	$(MAKE) test-unit
