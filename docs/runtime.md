@@ -82,6 +82,7 @@ supported structured codes; for example, `TIMEOUT` maps to `TIMEOUT_EXCEEDED`.
 The `Failure` event remains reserved for runtime or protocol failures.
 
 | Structured `ErrorCode` | Category | Meaning | Retryable |
+
 | --- | --- | --- | --- |
 | `BUSINESS_RULE_FAILED` | `business` | Script non-zero exit; HTTP 4xx | No |
 | `DEPENDENCY_FAILED` | `dependency` | HTTP 429/502/503/504; network error | Yes |

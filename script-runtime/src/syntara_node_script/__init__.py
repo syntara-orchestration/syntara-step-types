@@ -11,6 +11,7 @@ from syntara_plugin.runtime import (
     ActionStep,
     ErrorCategory,
     ErrorCode,
+    ErrorResult,
     ExecutionContext,
     StepFailure,
 )
@@ -64,6 +65,14 @@ class BashScriptOutput(ScriptOutput):
     pass
 
 
+class ScriptErrorResult(ErrorResult):
+    """A completed subprocess failure with its captured diagnostic output."""
+
+    return_code: int
+    stdout: str
+    stderr: str
+
+
 def _run_script[OutputT: ScriptOutput](
     language: Literal["python", "bash"],
     inputs: ScriptInput,
@@ -106,10 +115,16 @@ def _run_script[OutputT: ScriptOutput](
         raise StepFailure(
             1,
             message,
-            message,
-            code=ErrorCode.BUSINESS_RULE_FAILED.value,
-            category=ErrorCategory.BUSINESS,
-            retryable=False,
+            error_result=ScriptErrorResult(
+                message=message,
+                code=ErrorCode.BUSINESS_RULE_FAILED.value,
+                category=ErrorCategory.BUSINESS,
+                retryable=False,
+                return_code=exc.exit_code,
+                stdout=exc.stdout,
+                stderr=exc.stderr,
+            ),
+
         ) from exc
     except ScriptTimeoutError as exc:
         message = "Script execution timed out"
