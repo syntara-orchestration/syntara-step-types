@@ -20,7 +20,14 @@ _IMAGE_REFERENCE = re.compile(r"^(.+)@(sha256:[0-9a-f]{64})$")
 _PLUGIN_MANIFEST_MEDIA_TYPE = "application/vnd.syntara.plugin.manifest.v1+yaml"
 _PLUGIN_DIRECTORIES = {
     name: Path(name)
-    for name in ("http-request", "script-python", "script-bash", "aap-wf", "ao-task-agent")
+    for name in (
+        "http-request",
+        "script-python",
+        "script-bash",
+        "aap-wf",
+        "ao-task-agent",
+        "aap-job-template",
+    )
 }
 
 
