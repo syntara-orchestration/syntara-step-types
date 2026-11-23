@@ -23,6 +23,12 @@ contains a parsed value only when it is supported by canonical JSON; `null` or a
 unsupported value leaves `stdout_json` null while preserving the captured text in
 `stdout` (subject to the output limits).
 
+The AAP job template step reads `aapEndpoint`, `aapVerifySSL`, and optional
+`aapCACertificate` from trusted runtime context. The endpoint must be the
+selected integration's HTTPS base URL. Authentication is read through the
+declared `syntara.aap.auth` credential recipe; tokens and passwords stay out of
+workflow inputs and runtime context.
+
 Credentials are exchanged on the Execute stream; the request itself carries none
 (the pre-a4 `credential_file_paths_json` field is reserved). When a step declares
 credentials, the server sends a `credential_request` naming the declared recipe,

@@ -21,7 +21,14 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["runtime-common", "script-runtime", "http-request", "aap-wf", "ao-task-agent"]
+members = [
+    "runtime-common",
+    "script-runtime",
+    "http-request",
+    "aap-wf",
+    "ao-task-agent",
+    "aap-job-template",
+]
 
 [tool.uv.sources]
 syntara-runtime-server = { workspace = true }
@@ -56,6 +63,7 @@ source = [
     "syntara_node_script",
     "syntara_node_aap_wf",
     "syntara_node_ao_task_agent",
+    "syntara_node_aap_job_template",
 ]
 
 [tool.coverage.report]
