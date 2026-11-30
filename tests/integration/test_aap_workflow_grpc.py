@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 from syntara_plugin.runtime.protocol import container_pb2, container_pb2_grpc
 
+from syntara_node_aap_workflow.executor import POLL_INTERVAL_SECONDS
 from tests.integration.service_types import AAP_TEST_TOKEN, ImageServices
 
 pytestmark = pytest.mark.integration
@@ -312,7 +313,12 @@ def test_cancellation_requests_aap_cancel(
         assert failure is not None
         assert failure.code == "CANCELLED"
 
-    deadline = time.monotonic() + 5
+    # The SDK emits the terminal CANCELLED event as soon as Cancel is accepted,
+    # but the step handler issues the best-effort AAP cancel only when its poll
+    # loop wakes — up to one POLL_INTERVAL_SECONDS later. Wait out that cycle
+    # plus margin, or the assertion races the handler (it did, consistently,
+    # in CI).
+    deadline = time.monotonic() + POLL_INTERVAL_SECONDS + 10
     while time.monotonic() < deadline:
         if _upstream_state(image_services)["cancelRequests"]:
             break
