@@ -65,3 +65,4 @@ spec:
         value: quay-aap-ci-viewer
   taskRunTemplate:
     serviceAccountName: konflux-integration-runner
+# retrigger
