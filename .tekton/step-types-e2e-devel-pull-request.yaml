@@ -52,6 +52,13 @@ spec:
       value: '{{revision}}'
     - name: pipeline-github-pr-number
       value: '{{pull_request_number}}'
+    # The bundle's default for ao-operator-git-url is an empty string, which
+    # kills the operator clone with `fatal: repository '' does not exist`;
+    # set it (and the revision, for self-documentation) like the EP stub does.
+    - name: ao-operator-git-url
+      value: https://github.com/automation-nexus/automation-orchestrator-operator.git
+    - name: ao-operator-revision
+      value: feat/ANSTRAT-1803
   pipelineRef:
     resolver: bundles
     params:
@@ -65,4 +72,3 @@ spec:
         value: quay-aap-ci-viewer
   taskRunTemplate:
     serviceAccountName: konflux-integration-runner
-# retrigger
