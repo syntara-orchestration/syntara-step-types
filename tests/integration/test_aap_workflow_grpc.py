@@ -17,9 +17,9 @@ from queue import Queue
 from types import SimpleNamespace
 
 import pytest
+from syntara_node_aap_workflow.executor import POLL_INTERVAL_SECONDS
 from syntara_plugin.runtime.protocol import container_pb2, container_pb2_grpc
 
-from syntara_node_aap_workflow.executor import POLL_INTERVAL_SECONDS
 from tests.integration.service_types import AAP_TEST_TOKEN, ImageServices
 
 pytestmark = pytest.mark.integration
