@@ -23,7 +23,6 @@ dev = [
 [tool.uv.workspace]
 members = ["script-runtime", "http-request"]
 
-# konflux: retrigger (comment-only, cf. #43)
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["script-runtime/tests", "http-request/tests", "tests", "tests/e2e"]
