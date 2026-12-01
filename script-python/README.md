@@ -3,6 +3,9 @@
 Runs Python source in an isolated subprocess and captures its output. The final
 non-empty stdout line is parsed as JSON when it contains valid JSON.
 
+Konflux rebuilds this image when files under `script-python/` or `script-runtime/`
+change; see the CEL expression in `.tekton/ao-python-devel-push.yaml`.
+
 ## Inputs
 
 | Field | Type | Required | Default | Description |
