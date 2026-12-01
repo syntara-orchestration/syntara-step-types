@@ -114,16 +114,12 @@ Recorded answers to the story's required items:
   `context.cancellation`; Job deletion is the forced-termination fallback and is
   the launcher's responsibility, not the step's.
 
-Resolved for this step (AAP-98907 review): the production image entrypoint is
-the SDK runtime server (`python -m syntara_plugin.runtime.server`), which loads
-the image's bindings through the baked `runtime-config.json`
-(`SYNTARA_RUNTIME_CONFIG`) and requires mutual TLS via
-`SYNTARA_RUNTIME_GRPC_TLS_CERT`/`_KEY`/`_TLS_CLIENT_CA` — it refuses to start
-without them. The platform mounts the TLS material, the resolved execution
-file (`SYNTARA_RESOLVED_EXECUTION`), and the registration manifest per pod.
-The package's own `__main__` is a dev/test-only launcher that refuses to run
-without an explicit `--insecure` flag. Still open with AAP-98873/AAP-98908:
-the AO-side port-forward wiring and certificate provisioning.
+Resolved for this step (recorded decision): mutual TLS between launcher and
+workload is an **operator-level responsibility** — the platform secures the
+loopback port-forward channel (AAP-98873/AAP-98908) — and is not implemented
+in the step container. The container entrypoint is the package's own
+`__main__`, starting the plain synchronous `ContainerService` exactly like
+the other steps in this repo.
 
 ## 4. OpenShift security context (candidate, pending approval)
 
@@ -152,7 +148,6 @@ approval.
   updated when touched or in a coordinated bump).
 - [ ] Entry point and gRPC server scaffold follow §3 (cold-start,
   single-invocation, synchronous runtime).
-- [x] Production entrypoint is the SDK runtime server with mandatory mTLS
-  (§3); dev/test launcher is explicit `--insecure` only. AO-side bootstrap
-  wiring remains tracked with AAP-98873/AAP-98908.
+- [x] Entry point follows §3: the plain synchronous `ContainerService`, with
+  mutual TLS handled at the operator level (AAP-98873/AAP-98908).
 - [ ] Security context approval tracked as plan open decision 7 / AAP-98909.

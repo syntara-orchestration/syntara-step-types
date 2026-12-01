@@ -28,8 +28,9 @@ the repository's
 
 Cold-start, single-invocation pods running the SDK synchronous gRPC
 `ContainerService` on `0.0.0.0:50051` — the recorded selection in the SDK
-verification note. Dev/test entrypoints use an insecure port; the production
-launcher wires mutual TLS through the SDK's TLS environment contract.
+verification note, matching the other steps' entrypoint pattern. Transport
+security (mutual TLS on the loopback port-forward channel) is handled at the
+operator level, not in this container (AAP-98873/AAP-98908).
 
 ## Inputs
 

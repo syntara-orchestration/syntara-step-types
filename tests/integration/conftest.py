@@ -310,15 +310,7 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                     # The fake AAP gateway answers for upstream.example on the
                     # shared internal network, at its own IP.
                     command.extend(["--add-host", f"upstream.example:{_AAP_UPSTREAM_IP}"])
-                    # The image's production ENTRYPOINT is the SDK runtime
-                    # server, which requires mutual TLS and platform-mounted
-                    # resolved-execution data. These tests exercise the step
-                    # logic, not the TLS bootstrap, so they run the package's
-                    # explicit dev-only insecure launcher instead.
-                    command.extend(["--entrypoint", "python"])
                 command.append(images[plugin])
-                if plugin == "aap-wf":
-                    command.extend(["-m", "syntara_node_aap_wf", "--insecure"])
                 _command(command)
                 if plugin == "http-request":
                     user_id = _command([_PODMAN, "exec", name, "id", "-u"]).strip()

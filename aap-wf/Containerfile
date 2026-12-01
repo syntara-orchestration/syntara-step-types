@@ -23,12 +23,6 @@ RUN pip install --no-cache-dir --require-hashes --only-binary :all: \
 FROM base
 COPY --from=builder /usr/local/lib/python3.12 /usr/local/lib/python3.12
 COPY --from=builder /usr/local/bin /usr/local/bin
-COPY aap-wf/runtime-config.json /opt/syntara/runtime-config.json
-# Production entrypoint: the SDK runtime server. It requires mutual TLS via
-# SYNTARA_RUNTIME_GRPC_TLS_CERT/_KEY/_TLS_CLIENT_CA (mounted by the platform)
-# and refuses to start without them; the listener address comes from
-# SYNTARA_RUNTIME_GRPC_ADDRESS.
-ENV SYNTARA_RUNTIME_CONFIG=/opt/syntara/runtime-config.json
 USER 65532:65532
 EXPOSE 50051
-ENTRYPOINT ["python", "-m", "syntara_plugin.runtime.server"]
+ENTRYPOINT ["python", "-m", "syntara_node_aap_wf"]

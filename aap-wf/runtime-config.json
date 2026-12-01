@@ -1,6 +1,0 @@
-{
-  "abi": "syntara.container/v1alpha1",
-  "adapter": {
-    "bindingsFactory": "syntara_node_aap_wf.__main__:create_bindings"
-  }
-}

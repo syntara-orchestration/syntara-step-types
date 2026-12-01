@@ -63,12 +63,9 @@ SDK container ABI and the EP Job model; they govern different layers.
 3. The container serves the SDK **synchronous gRPC `ContainerService`** over
    loopback (port-forward). No persistent gRPC service, no execution-plane
    agent, no replacement dispatch model. Mutual TLS between launcher and
-   workload per the SDK TLS environment contract: the production image
-   entrypoint is the SDK runtime server, which requires the TLS certificate,
-   key, and client-CA paths and refuses to start without them (implemented on
-   this branch; dev/test uses an explicit `--insecure` launcher). The
-   remaining open item tracked with AAP-98873 is the AO-side certificate
-   provisioning and port-forward bootstrap, plus its approval.
+   workload is provided at the **operator level** — the platform secures the
+   port-forward channel — and is not implemented in the step container
+   (recorded decision, tracked with AAP-98873/AAP-98908).
 4. One `Execute` plus its control RPCs (`Cancel`, `Health`) are served; the
    container then exits.
 5. The result returns through the EP completion path: either read directly if
@@ -281,13 +278,14 @@ approval** (plan open decision 7):
 
 - Run as nonroot user `65532:65532`; no root escalation.
 - Read-only root filesystem; writable emptyDir only where the runtime needs it
-  (TLS material mounts); registration manifest read-only at
-  `/opt/syntara/registration-manifest.json`.
+  (in-container TLS material mounts are not used — mTLS is operator-level);
+  registration manifest read-only at `/opt/syntara/registration-manifest.json`.
 - All capabilities dropped; `allowPrivilegeEscalation: false`.
 - No secrets as environment variables — credentials arrive only via the SDK
   callback channel (§5).
 - gRPC over loopback port-forward only: never Secrets, pod logs, `exec`, or
-  stdin. Mutual TLS between launcher and workload in production.
+  stdin. Mutual TLS between launcher and workload is provided at the operator
+  level on the port-forward channel (AAP-98873), not in the container.
 - Image installs pinned, hashed dependencies only (`pip --require-hashes` from
   the `uv.lock` export; SDK `syntara-plugin-contracts==0.1.0a6` from PyPI).
   Base image is provisional pending AAP-98910/AAP-98911.
@@ -322,8 +320,9 @@ startup under the *approved* security context (approval pending).
    validation ordering, callback-only secret resolution, leak scanning — is
    acceptable, including the visible `_syntara_launch_token` extra-var.
 3. Confirm the artifact exposure and truncation behavior (§4) is acceptable.
-4. Confirm the mTLS bootstrap approach (§2, open item with AAP-98873) and the
-   interim dev/test insecure port.
+4. Confirm the operator-level mTLS decision (§2): the platform secures the
+   loopback port-forward channel and the step container implements no
+   in-container TLS (tracked with AAP-98873).
 
 Release-blocking actions from the review are to be tracked to closure through
 this story; unresolved epic questions (operator responsibilities, image
