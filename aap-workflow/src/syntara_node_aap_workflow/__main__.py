@@ -1,13 +1,20 @@
-"""Container entrypoint: starts the gRPC ContainerService for the AAP Workflow step.
+"""Bindings factory and dev-only insecure launcher for the AAP Workflow step.
 
-Runtime model per docs/aap-workflow-sdk-verification.md: a cold-start,
-single-invocation pod running the SDK synchronous gRPC runtime. Dev/test runs
-use an insecure port; the production launcher wires mutual TLS through the
-SDK's TLS environment contract (tracked with AAP-98873/AAP-98908).
+Production containers never run this module's ``main``. The image entrypoint
+is the SDK runtime server (``python -m syntara_plugin.runtime.server``),
+which requires mutual TLS through the SDK's environment contract
+(``SYNTARA_RUNTIME_GRPC_TLS_CERT`` / ``_KEY`` / ``_TLS_CLIENT_CA``) and loads
+this package's bindings through the baked runtime config via
+``create_bindings`` (module:factory syntax, see ``runtime-config.json``).
+
+``main()`` remains only as a local dev/test launcher and refuses to start
+unless ``--insecure`` is passed explicitly, so an accidental production use
+fails closed.
 """
 
 from __future__ import annotations
 
+import argparse
 import logging
 import signal
 from concurrent.futures import ThreadPoolExecutor
@@ -57,7 +64,26 @@ def create_bindings(manifest_path: Path | None = None) -> StepBindings:
     return bindings
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    """Start a dev/test-only insecure gRPC server; never use as a workload."""
+    parser = argparse.ArgumentParser(
+        description="Dev-only insecure launcher for the AAP Workflow step server."
+    )
+    parser.add_argument(
+        "--insecure",
+        action="store_true",
+        help="Acknowledge that this insecure listener is for local tests only.",
+    )
+    parser.add_argument("--address", default=GRPC_ADDRESS)
+    args = parser.parse_args(argv)
+    if not args.insecure:
+        parser.error(
+            "refusing to start an insecure gRPC listener; production containers "
+            "must run 'python -m syntara_plugin.runtime.server' with the SDK's "
+            "TLS environment contract (SYNTARA_RUNTIME_GRPC_TLS_CERT/_KEY/"
+            "_TLS_CLIENT_CA). Pass --insecure only for local tests."
+        )
+
     logging.basicConfig(level=logging.INFO)
     registry = step_registry_from_bindings(create_bindings())
 
@@ -65,10 +91,13 @@ def main() -> None:
     # even when the maximum number of concurrent Execute calls are in flight.
     server = grpc.server(ThreadPoolExecutor(max_workers=10))
     add_container_runtime_service(server, registry)
-    server.add_insecure_port(GRPC_ADDRESS)
+    server.add_insecure_port(args.address)
     server.start()
-    logging.info(
-        "AAP Workflow step server started on %s (identity=%s)", GRPC_ADDRESS, STEP_IDENTITY
+    logging.warning(
+        "AAP Workflow step DEV server started WITHOUT TLS on %s (identity=%s) "
+        "— local testing only, never a production workload.",
+        args.address,
+        STEP_IDENTITY,
     )
 
     def _shutdown(sig: int, frame: FrameType | None) -> None:

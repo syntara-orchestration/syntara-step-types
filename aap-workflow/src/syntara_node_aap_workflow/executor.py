@@ -9,8 +9,8 @@ Mirrors the in-process adapter (``aap_workflow_job_template_activity.py`` and
 - Anything after the launch POST is sent is non-retryable: a lost launch
   response is reconciled through a per-attempt correlation token carried in a
   reserved ``extra_vars`` key — workflow jobs for the template carrying the
-  token in a pre-terminal state are adopted, never re-launched. At most one
-  further launch follows a lookup that finds nothing.
+  token are adopted in any state (terminal included), never re-launched. At
+  most one further launch follows a lookup that finds nothing.
 - Only the parent workflow job is polled; the parent's terminal status is the
   step's terminal status. Poll-time 429/500/502/503/504 and connection errors
   retry inside the loop with a bounded consecutive-error cap.
@@ -66,11 +66,10 @@ RESOLUTION_BACKOFF_SECONDS = 1.0
 
 # Uncertain-launch reconciliation (plan Step 5): each attempt carries a unique
 # correlation token in a reserved extra_vars key. A lost launch response is
-# reconciled by looking up workflow jobs for the template that carry the token
-# in a pre-terminal state. Adopting "any running job for this template" is
+# reconciled by looking up workflow jobs for the template that carry the
+# token, in any state. Adopting "any running job for this template" is
 # forbidden — it can bind another author's run.
 LAUNCH_TOKEN_EXTRA_VAR = "_syntara_launch_token"
-PRE_TERMINAL_STATUSES = frozenset({"new", "pending", "waiting", "running"})
 MAX_LAUNCH_ATTEMPTS = 2  # first POST plus at most one further launch
 
 # Label guards (aap_common.py security limits).
@@ -147,13 +146,32 @@ def _cancelled(cancellation: Event | None) -> bool:
     return cancellation is not None and cancellation.is_set()
 
 
+def _organization_filter(organization: str | int) -> dict[str, Any]:
+    """Build the organization query filter; an ID takes precedence over a name."""
+    if isinstance(organization, int):
+        return {"organization": organization}
+    return {"organization__name": organization}
+
+
+def _describe_organization(organization: str | int) -> str:
+    return (
+        f"organization '{organization}'"
+        if isinstance(organization, str)
+        else f"organization {organization}"
+    )
+
+
 async def _lookup_single(
-    aap: _AapClient, resource_path: str, name: str, organization: str, display: str
+    aap: _AapClient,
+    resource_path: str,
+    name: str,
+    organization: str | int,
+    display: str,
 ) -> int:
     """Resolve a resource by name + organization, requiring exactly one match."""
     response = await aap.get(
         f"{AAP_API_PREFIX}/{resource_path}/",
-        {"name": name, "organization__name": organization},
+        {"name": name, **_organization_filter(organization)},
     )
     if response.status_code in (401, 403, 404):
         raise _map_status_error(response.status_code, f"{display} lookup")
@@ -168,18 +186,20 @@ async def _lookup_single(
         results = response.json().get("results", [])
     except ValueError:
         raise _failure(
-            FailureCode.UPSTREAM_TRANSIENT, f"{display} lookup returned invalid data."
+            FailureCode.UPSTREAM_TRANSIENT,
+            f"{display} lookup returned invalid data.",
+            retryable=True,
         ) from None
     if not results:
         raise _failure(
             FailureCode.NOT_FOUND,
-            f"{display} '{name}' not found in organization '{organization}'.",
+            f"{display} '{name}' not found in {_describe_organization(organization)}.",
             outcome="not_started",
         )
     if len(results) > 1:
         raise _failure(
             FailureCode.REMOTE_REJECTED,
-            f"Multiple {display}s named '{name}' found in organization '{organization}'.",
+            f"Multiple {display}s named '{name}' found in {_describe_organization(organization)}.",
             outcome="not_started",
         )
     return int(results[0]["id"])
@@ -224,7 +244,7 @@ async def _resolve_template_id(aap: _AapClient, inputs: AapWorkflowInput) -> int
             aap,
             "workflow_job_templates",
             inputs.workflow_job_template_name or "",
-            inputs.organization_name or "",
+            _organization_selector(inputs),
             "workflow job template",
         ),
         "workflow job template lookup",
@@ -240,12 +260,19 @@ async def _resolve_inventory_id(aap: _AapClient, inputs: AapWorkflowInput) -> in
                 aap,
                 "inventories",
                 inputs.inventory_name or "",
-                inputs.organization_name or "",
+                _organization_selector(inputs),
                 "inventory",
             ),
             "inventory lookup",
         )
     return None
+
+
+def _organization_selector(inputs: AapWorkflowInput) -> str | int:
+    """The effective organization selector; an ID takes precedence over a name."""
+    if inputs.organization_id is not None:
+        return inputs.organization_id
+    return inputs.organization_name or ""
 
 
 def _validate_labels(labels: list[str]) -> None:
@@ -282,11 +309,21 @@ async def _resolve_organization_id(aap: _AapClient, inputs: AapWorkflowInput) ->
     response = await aap.get(f"{AAP_API_PREFIX}/organizations/", {"name": inputs.organization_name})
     if response.status_code in (401, 403, 404):
         raise _map_status_error(response.status_code, "organization lookup")
+    if response.status_code in LAUNCH_RETRYABLE_STATUSES or response.status_code >= 500:
+        # Classify transient failures before parsing the body so the resolution
+        # retry wrapper retries an AAP outage instead of reporting NOT_FOUND.
+        raise _failure(
+            FailureCode.UPSTREAM_TRANSIENT,
+            f"Organization lookup failed: HTTP {response.status_code}.",
+            retryable=True,
+        )
     try:
         results = response.json().get("results", [])
     except ValueError:
         raise _failure(
-            FailureCode.UPSTREAM_TRANSIENT, "Organization lookup returned invalid data."
+            FailureCode.UPSTREAM_TRANSIENT,
+            "Organization lookup returned invalid data.",
+            retryable=True,
         ) from None
     if len(results) != 1:
         raise _failure(
@@ -365,10 +402,14 @@ def _build_launch_body(inputs: AapWorkflowInput, inventory_id: int | None) -> di
 async def _find_token_job(aap: _AapClient, template_id: int, token: str) -> int | None:
     """Look up workflow jobs for the template carrying this attempt's token.
 
-    Returns the job id when exactly one pre-terminal match exists. Never
-    matches on status alone — adopting "any running job for this template"
-    could bind another author's run. Returns ``None`` when no match exists.
-    Raises ``OUTCOME_UNKNOWN`` when the lookup itself fails or is ambiguous.
+    Returns the job id when exactly one match exists. The correlation token is
+    unique per launch attempt, so a token match is proof of our launch in any
+    state — including a job that already reached a terminal status before the
+    lost response was reconciled; adopting it yields its terminal result
+    instead of relaunching. Never matches on status alone — adopting "any
+    running job for this template" could bind another author's run. Returns
+    ``None`` when no match exists. Raises ``OUTCOME_UNKNOWN`` when the lookup
+    itself fails or is ambiguous.
     """
     lookup_url = f"{AAP_API_PREFIX}/workflow_job_templates/{template_id}/jobs/"
     try:
@@ -399,7 +440,6 @@ async def _find_token_job(aap: _AapClient, template_id: int, token: str) -> int 
         if isinstance(job, dict)
         and isinstance(job.get("extra_vars"), dict)
         and job["extra_vars"].get(LAUNCH_TOKEN_EXTRA_VAR) == token
-        and str(job.get("status", "")).lower() in PRE_TERMINAL_STATUSES
     ]
     if not matches:
         return None
@@ -483,9 +523,18 @@ async def _launch_attempt(
 
 
 async def _launch(
-    aap: _AapClient, inputs: AapWorkflowInput, cancellation: Event | None
+    aap: _AapClient,
+    inputs: AapWorkflowInput,
+    cancellation: Event | None,
+    deadline: float,
 ) -> tuple[int, int]:
-    """Resolve overrides and launch. Returns (job_id, template_id)."""
+    """Resolve overrides and launch. Returns (job_id, template_id).
+
+    The ``deadline`` covers the whole launch-and-observe budget; it is checked
+    immediately before every launch POST so a timeout that expires during
+    pre-launch resolution never starts an AAP workflow. Cancellation is
+    likewise re-checked before every POST.
+    """
     if _cancelled(cancellation):
         raise _failure(
             FailureCode.CANCELLED,
@@ -509,6 +558,21 @@ async def _launch(
     launch_url = f"{AAP_API_PREFIX}/workflow_job_templates/{template_id}/launch/"
 
     for attempt in range(1, MAX_LAUNCH_ATTEMPTS + 1):
+        # Re-check immediately before every launch POST: a cancellation or an
+        # expired budget that arrived during resolution must not launch.
+        if _cancelled(cancellation):
+            raise _failure(
+                FailureCode.CANCELLED,
+                "The AAP workflow step was cancelled before launching.",
+                outcome="not_started",
+            )
+        if monotonic() >= deadline:
+            raise _failure(
+                FailureCode.TIMEOUT,
+                "The AAP workflow step did not launch before the timeout expired "
+                "during pre-launch resolution.",
+                outcome="not_started",
+            )
         # Each attempt owns a unique correlation token carried in extra_vars.
         token = uuid.uuid4().hex
         body["extra_vars"] = {**merged_extra_vars, LAUNCH_TOKEN_EXTRA_VAR: token}
@@ -660,10 +724,12 @@ async def _execute(
     verify = _http_verify(connection)
     async with httpx.AsyncClient(verify=verify, timeout=HTTP_TIMEOUT, trust_env=False) as client:
         aap = _AapClient(client, connection)
-        job_id, _template_id = await _launch(aap, inputs, cancellation)
+        # The budget covers resolution, launch, and observation from the start
+        # of execution, so a slow pre-launch phase cannot extend it.
         deadline = monotonic() + (
             inputs.timeout if inputs.timeout is not None else DEFAULT_TIMEOUT_SECONDS
         )
+        job_id, _template_id = await _launch(aap, inputs, cancellation, deadline)
         job_data = await _poll_parent(aap, job_id, deadline, cancellation)
         return bound_result_size(_result_from_job_data(job_data, job_id, connection.base_url))
 

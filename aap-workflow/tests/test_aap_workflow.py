@@ -74,7 +74,7 @@ class TestAapWorkflowInput:
         assert model.workflow_job_template_id == 42
 
     def test_template_name_requires_organization(self) -> None:
-        with pytest.raises(ValueError, match="organization_name"):
+        with pytest.raises(ValueError, match="organization_id or"):
             AapWorkflowInput(workflow_job_template_name="example-workflow")
 
     def test_template_name_with_organization_is_valid(self) -> None:
@@ -83,16 +83,26 @@ class TestAapWorkflowInput:
         )
         assert model.organization_name == "Default"
 
+    def test_template_name_with_organization_id_is_valid(self) -> None:
+        model = AapWorkflowInput(workflow_job_template_name="example-workflow", organization_id=3)
+        assert model.organization_id == 3
+
     def test_template_reference_is_required(self) -> None:
         with pytest.raises(ValueError, match="workflow_job_template"):
             AapWorkflowInput()
 
     def test_inventory_name_requires_organization(self) -> None:
-        with pytest.raises(ValueError, match="inventory_name requires organization_name"):
+        with pytest.raises(ValueError, match="inventory_name requires organization_id or"):
             AapWorkflowInput(
                 workflow_job_template_id=42,
                 inventory_name="production",
             )
+
+    def test_inventory_name_with_organization_id_is_valid(self) -> None:
+        model = AapWorkflowInput(
+            workflow_job_template_id=42, inventory_name="production", organization_id=3
+        )
+        assert model.inventory_name == "production"
 
     def test_credential_name_is_not_author_input(self) -> None:
         """Plan Step 2: neither URL nor credential is a free-form step input."""

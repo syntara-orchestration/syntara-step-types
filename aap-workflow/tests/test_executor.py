@@ -288,15 +288,65 @@ def test_adoption_matches_pre_terminal_states(monkeypatch: pytest.MonkeyPatch) -
 
 
 @respx.mock
-def test_adoption_ignores_terminal_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A token match that already finished is not adopted — keep looking."""
+def test_adoption_adopts_terminal_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A token match that already finished is adopted — never re-launched."""
     _fast_polls(monkeypatch)
-    launch = _launch_route(side_effect=httpx.ReadTimeout("lost"))
-    _jobs_route(return_value=_correlated_job("any", status="successful"))
-    with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
-    assert exc_info.value.code == FailureCode.OUTCOME_UNKNOWN
-    assert launch.call_count == executor.MAX_LAUNCH_ATTEMPTS
+    token_holder: dict[str, str] = {}
+
+    def _capture(request: httpx.Request) -> httpx.Response:
+        import json
+
+        token_holder["token"] = json.loads(request.read())["extra_vars"][
+            executor.LAUNCH_TOKEN_EXTRA_VAR
+        ]
+        raise httpx.ReadTimeout("lost")
+
+    launch = _launch_route(side_effect=_capture)
+
+    # The correlated job already finished before the lost response was
+    # reconciled; adopting it must yield its terminal result, not a relaunch.
+    def _failed_job(request: httpx.Request) -> httpx.Response:
+        return _correlated_job(token_holder.get("token", ""), status="failed")
+
+    _jobs_route(side_effect=_failed_job)
+    _status_route(return_value=httpx.Response(200, json=_job("failed")))
+
+    output = execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+
+    assert output.status == "failed"
+    assert output.workflow_job_id == 7
+    assert output.workflow_job_status == "failed"
+    assert launch.call_count == 1  # adopted; no second POST
+
+
+@respx.mock
+def test_adoption_of_finished_job_returns_terminal_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A successful correlated job adopted after the fact completes the step."""
+    _fast_polls(monkeypatch)
+    token_holder: dict[str, str] = {}
+
+    def _capture(request: httpx.Request) -> httpx.Response:
+        import json
+
+        token_holder["token"] = json.loads(request.read())["extra_vars"][
+            executor.LAUNCH_TOKEN_EXTRA_VAR
+        ]
+        raise httpx.ReadTimeout("lost")
+
+    launch = _launch_route(side_effect=_capture)
+
+    def _finished_job(request: httpx.Request) -> httpx.Response:
+        return _correlated_job(token_holder.get("token", ""), status="successful")
+
+    _jobs_route(side_effect=_finished_job)
+    _status_route(return_value=httpx.Response(200, json=_job("successful")))
+
+    output = execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+
+    assert output.status == "completed"
+    assert launch.call_count == 1
 
 
 @respx.mock
@@ -500,3 +550,146 @@ def test_invalid_label_name_rejected_before_any_call() -> None:
             AapWorkflowInput(workflow_job_template_id=42, labels=["bad;label"]), CONNECTION
         )
     assert exc_info.value.code == FailureCode.INVALID_INPUT
+
+
+@respx.mock
+def test_cancellation_during_resolution_skips_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cancellation arriving during pre-launch resolution must not launch."""
+    _fast_polls(monkeypatch)
+    cancellation = Event()
+    launch = _launch_route(return_value=httpx.Response(201, json={"id": 7}))
+
+    def _cancel_during_lookup(request: httpx.Request) -> httpx.Response:
+        cancellation.set()
+        return httpx.Response(200, json={"results": [{"id": 42}]})
+
+    respx.get(f"{PREFIX}/workflow_job_templates/").mock(side_effect=_cancel_during_lookup)
+
+    with pytest.raises(ContainerInvocationError) as exc_info:
+        execute_aap_workflow(
+            AapWorkflowInput(workflow_job_template_name="example-workflow", organization_id=3),
+            CONNECTION,
+            cancellation,
+        )
+    assert exc_info.value.code == FailureCode.CANCELLED
+    assert not launch.called  # no launch POST was sent
+
+
+@respx.mock
+def test_timeout_expiring_during_resolution_skips_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A budget consumed by pre-launch resolution must not start a workflow."""
+    _fast_polls(monkeypatch)
+    # Fake clock: the deadline starts at t=0 with timeout=1; each resolution
+    # lookup advances the clock past the budget before the launch POST.
+    clock = iter([0.0, 10.0, 10.0])
+    monkeypatch.setattr(executor, "monotonic", lambda: next(clock))
+    launch = _launch_route(return_value=httpx.Response(201, json={"id": 7}))
+    respx.get(f"{PREFIX}/workflow_job_templates/").mock(
+        return_value=httpx.Response(200, json={"results": [{"id": 42}]})
+    )
+
+    with pytest.raises(ContainerInvocationError) as exc_info:
+        execute_aap_workflow(
+            AapWorkflowInput(
+                workflow_job_template_name="example-workflow", organization_id=3, timeout=1
+            ),
+            CONNECTION,
+        )
+    assert exc_info.value.code == FailureCode.TIMEOUT
+    assert not launch.called  # no launch POST was sent
+
+
+@respx.mock
+def test_template_lookup_with_organization_id_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """organization_id selects the organization without requiring a name."""
+    _fast_polls(monkeypatch)
+    lookup = respx.get(f"{PREFIX}/workflow_job_templates/").mock(
+        return_value=httpx.Response(200, json={"results": [{"id": 42}]})
+    )
+    _launch_route(return_value=httpx.Response(201, json={"id": 7}))
+    _status_route(return_value=httpx.Response(200, json=_job("successful")))
+
+    output = execute_aap_workflow(
+        AapWorkflowInput(workflow_job_template_name="example-workflow", organization_id=3),
+        CONNECTION,
+    )
+    assert output.status == "completed"
+    params = dict(lookup.calls[0].request.url.params)
+    assert params["organization"] == "3"
+    assert "organization__name" not in params
+
+
+@respx.mock
+def test_template_lookup_with_organization_name_uses_name_filter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fast_polls(monkeypatch)
+    lookup = respx.get(f"{PREFIX}/workflow_job_templates/").mock(
+        return_value=httpx.Response(200, json={"results": [{"id": 42}]})
+    )
+    _launch_route(return_value=httpx.Response(201, json={"id": 7}))
+    _status_route(return_value=httpx.Response(200, json=_job("successful")))
+
+    execute_aap_workflow(
+        AapWorkflowInput(
+            workflow_job_template_name="example-workflow", organization_name="Default"
+        ),
+        CONNECTION,
+    )
+    params = dict(lookup.calls[0].request.url.params)
+    assert params["organization__name"] == "Default"
+    assert "organization" not in params
+
+
+@respx.mock
+def test_organization_id_skips_label_organization_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Labels with organization_id must not query organizations by name."""
+    _fast_polls(monkeypatch)
+    org_lookup = respx.get(f"{PREFIX}/organizations/").mock(
+        return_value=httpx.Response(200, json={"results": [{"id": 1}]})
+    )
+    respx.get(f"{PREFIX}/labels/").mock(return_value=httpx.Response(200, json={"results": []}))
+    respx.post(f"{PREFIX}/labels/").mock(return_value=httpx.Response(201, json={"id": 99}))
+    _launch_route(return_value=httpx.Response(201, json={"id": 7}))
+    _status_route(return_value=httpx.Response(200, json=_job("successful")))
+
+    output = execute_aap_workflow(
+        AapWorkflowInput(workflow_job_template_id=42, organization_id=3, labels=["deploy"]),
+        CONNECTION,
+    )
+    assert output.status == "completed"
+    assert not org_lookup.called  # the ID was used directly
+
+
+@respx.mock
+def test_organization_lookup_transient_error_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A 429/5xx during organization lookup retries instead of NOT_FOUND."""
+    _fast_polls(monkeypatch)
+    respx.get(f"{PREFIX}/organizations/").mock(
+        side_effect=[
+            httpx.Response(429, json={}),  # transient, no results body
+            httpx.Response(200, json={"results": [{"id": 1}]}),
+        ]
+    )
+    respx.get(f"{PREFIX}/labels/").mock(return_value=httpx.Response(200, json={"results": []}))
+    respx.post(f"{PREFIX}/labels/").mock(return_value=httpx.Response(201, json={"id": 99}))
+    _launch_route(return_value=httpx.Response(201, json={"id": 7}))
+    _status_route(return_value=httpx.Response(200, json=_job("successful")))
+
+    output = execute_aap_workflow(
+        AapWorkflowInput(workflow_job_template_id=42, labels=["deploy"]), CONNECTION
+    )
+    assert output.status == "completed"  # retried and succeeded, not NOT_FOUND
+
+
+def test_input_accepts_template_name_with_organization_id() -> None:
+    """Name-based lookup no longer requires organization_name when an ID is given."""
+    inputs = AapWorkflowInput(workflow_job_template_name="example-workflow", organization_id=3)
+    assert inputs.organization_id == 3
+
+
+def test_input_name_without_any_organization_is_rejected() -> None:
+    with pytest.raises(ValueError, match="organization_id or"):
+        AapWorkflowInput(workflow_job_template_name="example-workflow")

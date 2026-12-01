@@ -40,20 +40,21 @@ class AapWorkflowInput(BaseModel):
 
     @model_validator(mode="after")
     def _validate_template_and_inventory(self) -> AapWorkflowInput:
+        has_organization = self.organization_id is not None or self.organization_name is not None
         if self.workflow_job_template_id is None:
             if self.workflow_job_template_name is None:
                 raise ValueError(
                     "workflow_job_template_id or workflow_job_template_name is required."
                 )
-            if self.organization_name is None:
+            if not has_organization:
                 raise ValueError(
-                    "workflow_job_template_name requires organization_name "
-                    "(or use workflow_job_template_id)."
+                    "workflow_job_template_name requires organization_id or "
+                    "organization_name (or use workflow_job_template_id)."
                 )
-        if self.inventory_name is not None and self.organization_name is None:
-            # Name-based inventory override requires organization, matching the
-            # adapter schema's conditional.
-            raise ValueError("inventory_name requires organization_name.")
+        if self.inventory_name is not None and not has_organization:
+            # Name-based inventory override requires an organization selector,
+            # matching the adapter schema's conditional.
+            raise ValueError("inventory_name requires organization_id or organization_name.")
         return self
 
 
