@@ -37,15 +37,14 @@ def test_failed_script_error_result_preserves_logs_over_grpc(module, plugin, cod
                 stub = rpc.ContainerServiceStub(channel)
                 request = pb.ExecuteRequest(
                     invocation_id="failed-script",
-                    workflow_run_id="test-run",
                     step_revision_id=module.STEP_IDENTITY,
                     runtime_abi="syntara.container/v1alpha1",
                     inputs_json=json.dumps({"code": code}).encode(),
-                    credential_file_paths_json=b"{}",
                     runtime_context_json=b"{}",
                     timeout_seconds=5,
                 )
-                events = list(stub.Execute(request, timeout=10))
+                messages = stub.Execute(iter([pb.ExecuteClientMessage(start=request)]), timeout=10)
+                events = [message.event for message in messages if message.HasField("event")]
                 assert not any(event.HasField("failure") for event in events)
                 results = [event.result for event in events if event.HasField("result")]
                 assert len(results) == 1
