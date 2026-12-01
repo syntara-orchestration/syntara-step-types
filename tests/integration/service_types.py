@@ -15,7 +15,7 @@ class ImageServices:
     http: container_pb2_grpc.ContainerServiceStub
     python: container_pb2_grpc.ContainerServiceStub
     bash: container_pb2_grpc.ContainerServiceStub
-    aap_workflow: container_pb2_grpc.ContainerServiceStub
+    aap_wf: container_pb2_grpc.ContainerServiceStub
     upstream_url: str
     https_upstream_url: str
     aap_upstream_url: str

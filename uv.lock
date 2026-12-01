@@ -4,7 +4,7 @@ requires-python = ">=3.12, <3.15"
 
 [manifest]
 members = [
-    "syntara-node-aap-workflow",
+    "syntara-node-aap-wf",
     "syntara-node-http-request",
     "syntara-node-script-runtime",
     "syntara-step-types",
@@ -805,9 +805,9 @@ wheels = [
 ]
 
 [[package]]
-name = "syntara-node-aap-workflow"
+name = "syntara-node-aap-wf"
 version = "0.1.0"
-source = { editable = "aap-workflow" }
+source = { editable = "aap-wf" }
 dependencies = [
     { name = "httpx" },
     { name = "pyyaml" },

@@ -1,13 +1,13 @@
 apiVersion: syntara.io/v1alpha1
 kind: Action
 metadata:
-  name: aap-workflow
+  name: aap-wf
   displayName: AAP Workflow
   description: Launches and observes a workflow job template on an existing AAP instance.
 spec:
   runtime:
     kind: custom-runner
-    entryPoint: "syntara_node_aap_workflow:AapWorkflowStep"
+    entryPoint: "syntara_node_aap_wf:AapWfStep"
   integrationType: syntara.aap
   input:
     kind: inline

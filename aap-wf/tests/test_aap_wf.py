@@ -10,15 +10,15 @@ from threading import Event, Thread
 import httpx
 import pytest
 import respx
-from syntara_node_aap_workflow import AapWorkflowInput, AapWorkflowOutput, AapWorkflowStep
-from syntara_node_aap_workflow._auth import (
+from syntara_node_aap_wf import AapWfInput, AapWfOutput, AapWfStep
+from syntara_node_aap_wf._auth import (
     AAP_CREDENTIAL_NAME,
     resolve_aap_auth,
     resolve_aap_connection,
     validate_aap_endpoint,
     validate_aap_integration,
 )
-from syntara_node_aap_workflow._result import (
+from syntara_node_aap_wf._result import (
     MAX_RESULT_BYTES,
     TRUNCATION_MARKER_KEY,
     bound_result_size,
@@ -68,38 +68,38 @@ def _credential_context(document: dict, runtime_context: dict | None = None) -> 
     )._with_credentials((AAP_CREDENTIAL_NAME,))
 
 
-class TestAapWorkflowInput:
+class TestAapWfInput:
     def test_template_id_alone_is_valid(self) -> None:
-        model = AapWorkflowInput(workflow_job_template_id=42)
+        model = AapWfInput(workflow_job_template_id=42)
         assert model.workflow_job_template_id == 42
 
     def test_template_name_requires_organization(self) -> None:
         with pytest.raises(ValueError, match="organization_id or"):
-            AapWorkflowInput(workflow_job_template_name="example-workflow")
+            AapWfInput(workflow_job_template_name="example-workflow")
 
     def test_template_name_with_organization_is_valid(self) -> None:
-        model = AapWorkflowInput(
+        model = AapWfInput(
             workflow_job_template_name="example-workflow", organization_name="Default"
         )
         assert model.organization_name == "Default"
 
     def test_template_name_with_organization_id_is_valid(self) -> None:
-        model = AapWorkflowInput(workflow_job_template_name="example-workflow", organization_id=3)
+        model = AapWfInput(workflow_job_template_name="example-workflow", organization_id=3)
         assert model.organization_id == 3
 
     def test_template_reference_is_required(self) -> None:
         with pytest.raises(ValueError, match="workflow_job_template"):
-            AapWorkflowInput()
+            AapWfInput()
 
     def test_inventory_name_requires_organization(self) -> None:
         with pytest.raises(ValueError, match="inventory_name requires organization_id or"):
-            AapWorkflowInput(
+            AapWfInput(
                 workflow_job_template_id=42,
                 inventory_name="production",
             )
 
     def test_inventory_name_with_organization_id_is_valid(self) -> None:
-        model = AapWorkflowInput(
+        model = AapWfInput(
             workflow_job_template_id=42, inventory_name="production", organization_id=3
         )
         assert model.inventory_name == "production"
@@ -107,22 +107,22 @@ class TestAapWorkflowInput:
     def test_credential_name_is_not_author_input(self) -> None:
         """Plan Step 2: neither URL nor credential is a free-form step input."""
         with pytest.raises(ValueError):
-            AapWorkflowInput(workflow_job_template_id=42, credential_name="nope")  # type: ignore[call-arg]
+            AapWfInput(workflow_job_template_id=42, credential_name="nope")  # type: ignore[call-arg]
 
     def test_unknown_fields_rejected(self) -> None:
         with pytest.raises(ValueError):
-            AapWorkflowInput(workflow_job_template_id=42, integration_id="nope")  # type: ignore[call-arg]
+            AapWfInput(workflow_job_template_id=42, integration_id="nope")  # type: ignore[call-arg]
 
 
-class TestAapWorkflowOutput:
+class TestAapWfOutput:
     """The output preserves the adapter's discriminated union on status."""
 
     def test_completed_result_requires_identity_and_timestamps(self) -> None:
         with pytest.raises(ValueError, match="completed result requires"):
-            AapWorkflowOutput(status="completed", workflow_job_id=7)
+            AapWfOutput(status="completed", workflow_job_id=7)
 
     def test_completed_result_is_valid(self) -> None:
-        model = AapWorkflowOutput(
+        model = AapWfOutput(
             status="completed",
             workflow_job_id=7,
             created="2026-01-01T00:00:00Z",
@@ -134,10 +134,10 @@ class TestAapWorkflowOutput:
 
     def test_failed_result_requires_error_and_status(self) -> None:
         with pytest.raises(ValueError, match="failed result requires"):
-            AapWorkflowOutput(status="failed", workflow_job_id=7, workflow_job_status="failed")
+            AapWfOutput(status="failed", workflow_job_id=7, workflow_job_status="failed")
 
     def test_failed_result_allows_null_optional_fields(self) -> None:
-        model = AapWorkflowOutput(
+        model = AapWfOutput(
             status="failed", error="boom", workflow_job_id=7, workflow_job_status="failed"
         )
         assert model.workflow_job_url is None
@@ -161,7 +161,7 @@ class TestWorkflowJobUrl:
 
 class TestBoundResultSize:
     def test_small_result_untouched(self) -> None:
-        output = AapWorkflowOutput(
+        output = AapWfOutput(
             status="completed",
             workflow_job_id=7,
             created="2026-01-01T00:00:00Z",
@@ -176,7 +176,7 @@ class TestBoundResultSize:
     def test_truncation_keeps_identity_fields_and_marks_dropped(self) -> None:
         big_a = "a" * 600_000
         big_b = "b" * 600_000
-        output = AapWorkflowOutput(
+        output = AapWfOutput(
             status="completed",
             workflow_job_id=7,
             created="2026-01-01T00:00:00Z",
@@ -193,7 +193,7 @@ class TestBoundResultSize:
         assert len(marker) == 1  # only the largest key needed dropping
 
     def test_result_over_limit_without_artifacts_is_terminal(self) -> None:
-        output = AapWorkflowOutput(
+        output = AapWfOutput(
             status="failed", error="x" * 2_000_000, workflow_job_id=7, workflow_job_status="failed"
         )
         with pytest.raises(ContainerInvocationError) as exc_info:
@@ -205,6 +205,12 @@ class TestBoundResultSize:
 class TestValidateAapEndpoint:
     def test_valid_endpoint(self) -> None:
         assert validate_aap_endpoint({"aapEndpoint": "https://aap.example.com"}) == (
+            "https://aap.example.com"
+        )
+
+    def test_trailing_slash_is_normalized(self) -> None:
+        """A bare-origin trailing slash must not double the API path slashes."""
+        assert validate_aap_endpoint({"aapEndpoint": "https://aap.example.com/"}) == (
             "https://aap.example.com"
         )
 
@@ -296,10 +302,10 @@ class TestResolveAapConnection:
             )
 
 
-class TestAapWorkflowStepRun:
+class TestAapWfStepRun:
     @respx.mock
     def test_run_executes_the_workflow_end_to_end(self) -> None:
-        step = AapWorkflowStep()
+        step = AapWfStep()
         context = _credential_context({"token": "secret-token"})
         respx.post(
             "https://aap.example.com/api/controller/v2/workflow_job_templates/42/launch/"
@@ -317,31 +323,31 @@ class TestAapWorkflowStepRun:
                 },
             )
         )
-        output = step.run(AapWorkflowInput(workflow_job_template_id=42), context)
+        output = step.run(AapWfInput(workflow_job_template_id=42), context)
         assert output.status == "completed"
         assert output.workflow_job_id == 7
 
     def test_missing_endpoint_fails_before_credential_access(self) -> None:
-        step = AapWorkflowStep()
+        step = AapWfStep()
         context = ExecutionContext(invocation_id="no-endpoint")._with_credentials(
             (AAP_CREDENTIAL_NAME,)
         )
         with pytest.raises(StepFailure) as exc_info:
-            step.run(AapWorkflowInput(workflow_job_template_id=42), context)
+            step.run(AapWfInput(workflow_job_template_id=42), context)
         assert exc_info.value.code == FailureCode.POLICY_DENIED.value
         assert "endpoint" in exc_info.value.status_message.lower()
 
     @respx.mock
     def test_logs_do_not_contain_credential_values(self, caplog: pytest.LogCaptureFixture) -> None:
-        step = AapWorkflowStep()
+        step = AapWfStep()
         token = "super-secret-token-value"
         context = _credential_context({"token": token})
         respx.post(
             "https://aap.example.com/api/controller/v2/workflow_job_templates/42/launch/"
         ).mock(return_value=httpx.Response(401, json={}))
-        with caplog.at_level(logging.DEBUG, logger="syntara_node_aap_workflow"):
+        with caplog.at_level(logging.DEBUG, logger="syntara_node_aap_wf"):
             with pytest.raises(StepFailure):
-                step.run(AapWorkflowInput(workflow_job_template_id=42), context)
+                step.run(AapWfInput(workflow_job_template_id=42), context)
         for record in caplog.records:
             assert token not in record.getMessage()
 
@@ -361,7 +367,7 @@ class TestSerializedResultMatchesManifest:
     def test_completed_dump_validates(self, output_schema: dict) -> None:
         from jsonschema import Draft202012Validator
 
-        output = AapWorkflowOutput(
+        output = AapWfOutput(
             status="completed",
             workflow_job_id=7,
             created="c",
@@ -375,7 +381,7 @@ class TestSerializedResultMatchesManifest:
     def test_failed_dump_validates(self, output_schema: dict) -> None:
         from jsonschema import Draft202012Validator
 
-        output = AapWorkflowOutput(
+        output = AapWfOutput(
             status="failed", error="boom", workflow_job_id=8, workflow_job_status="failed"
         )
         dumped = output.model_dump(mode="json")

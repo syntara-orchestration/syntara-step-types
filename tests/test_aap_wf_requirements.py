@@ -1,4 +1,4 @@
-"""The aap-workflow image lock must stay an export of uv.lock."""
+"""The aap-wf image lock must stay an export of uv.lock."""
 
 from __future__ import annotations
 
@@ -6,16 +6,16 @@ import subprocess
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parent.parent
-_REQUIREMENTS = _REPO / "aap-workflow" / "requirements.txt"
+_REQUIREMENTS = _REPO / "aap-wf" / "requirements.txt"
 
 
-def test_aap_workflow_requirements_match_lock() -> None:
+def test_aap_wf_requirements_match_lock() -> None:
     exported = subprocess.check_output(
         [
             "uv",
             "export",
             "--package",
-            "syntara-node-aap-workflow",
+            "syntara-node-aap-wf",
             "--no-dev",
             "--no-emit-project",
             "--locked",

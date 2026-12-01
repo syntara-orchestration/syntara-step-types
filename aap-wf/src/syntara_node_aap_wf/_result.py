@@ -17,7 +17,7 @@ from typing import Any
 
 from syntara_plugin.runtime import ContainerInvocationError, FailureCode
 
-from ._models import AapWorkflowOutput
+from ._models import AapWfOutput
 
 # SDK container ABI limit for the serialized business result.
 MAX_RESULT_BYTES = 1_048_576
@@ -32,7 +32,7 @@ def build_workflow_job_url(base_url: str, job_id: int) -> str:
     return f"{base_url.rstrip('/')}/execution/jobs/workflow/{job_id}/output"
 
 
-def _serialized_size(output: AapWorkflowOutput) -> int:
+def _serialized_size(output: AapWfOutput) -> int:
     return len(json.dumps(output.model_dump(mode="json"), separators=(",", ":")))
 
 
@@ -48,7 +48,7 @@ def _largest_artifact_key(artifacts: dict[str, Any]) -> str | None:
     return max(candidates, key=lambda key: candidates[key])
 
 
-def bound_result_size(output: AapWorkflowOutput) -> AapWorkflowOutput:
+def bound_result_size(output: AapWfOutput) -> AapWfOutput:
     """Bound the serialized result to the SDK 1 MiB limit.
 
     Drops the largest artifact keys (recording them under

@@ -11,20 +11,20 @@ the review input for AAP-98909. It is not the approval. Sections marked
 document does not decide them.
 
 Behavioral claims in §3–§8 and §10 were verified against the implementation on
-branch `ana/aap-98907-aap-workflow` (poll interval 5 s; consecutive-error cap 5;
+branch `ana/aap-98907-aap-wf` (poll interval 5 s; consecutive-error cap 5;
 pre-terminal adoption states `new`/`pending`/`waiting`/`running`; container
 user `65532:65532`, port 50051; hashed PyPI-pinned dependencies) and the AO
-dispatch on `feat/aap-98907-aap-workflow-ep`.
+dispatch on `feat/aap-98907-aap-wf-ep`.
 
 Companion material:
 
-- Implementation: [`aap-workflow/`](../aap-workflow/) in this repository
-  (branch `ana/aap-98907-aap-workflow`)
-- AO dispatch: `syntara` repository (branch `feat/aap-98907-aap-workflow-ep`)
+- Implementation: [`aap-wf/`](../aap-wf/) in this repository
+  (branch `ana/aap-98907-aap-wf`)
+- AO dispatch: `syntara` repository (branch `feat/aap-98907-aap-wf-ep`)
 - Runtime selection and SDK verification:
-  [aap-workflow-sdk-verification.md](aap-workflow-sdk-verification.md)
+  [aap-wf-sdk-verification.md](aap-wf-sdk-verification.md)
 - Implementation plan and compatibility record:
-  [aap-workflow-plan.md](aap-workflow-plan.md)
+  [aap-wf-plan.md](aap-wf-plan.md)
 - Shared SDK/EP design (referenced, not duplicated):
   [EP service-isolation-revisit-decisions](https://github.com/syntara-orchestration/syntara-execution-plane/blob/devel/docs/service-isolation-revisit-decisions.md)
   and the SDK
@@ -49,7 +49,7 @@ is claimed.
 
 ## 2. Invocation and result transport
 
-Recorded in [aap-workflow-sdk-verification.md §3](aap-workflow-sdk-verification.md)
+Recorded in [aap-wf-sdk-verification.md §3](aap-wf-sdk-verification.md)
 and reconciled with the EP cold-start decision — no conflict exists between the
 SDK container ABI and the EP Job model; they govern different layers.
 
@@ -63,8 +63,12 @@ SDK container ABI and the EP Job model; they govern different layers.
 3. The container serves the SDK **synchronous gRPC `ContainerService`** over
    loopback (port-forward). No persistent gRPC service, no execution-plane
    agent, no replacement dispatch model. Mutual TLS between launcher and
-   workload per the SDK TLS environment contract (dev/test uses an insecure
-   port; production mTLS wiring is the open item tracked with AAP-98873).
+   workload per the SDK TLS environment contract: the production image
+   entrypoint is the SDK runtime server, which requires the TLS certificate,
+   key, and client-CA paths and refuses to start without them (implemented on
+   this branch; dev/test uses an explicit `--insecure` launcher). The
+   remaining open item tracked with AAP-98873 is the AO-side certificate
+   provisioning and port-forward bootstrap, plus its approval.
 4. One `Execute` plus its control RPCs (`Cancel`, `Health`) are served; the
    container then exits.
 5. The result returns through the EP completion path: either read directly if
@@ -78,7 +82,7 @@ SDK container ABI and the EP Job model; they govern different layers.
 
 The node contract is unchanged from the in-process executor: same inputs,
 outputs, and error handling; only the executor location differs. The dispatch
-path is gated behind the `workflow_engine.aap_workflow_ep_dispatch_enabled`
+path is gated behind the `workflow_engine.aap_wf_ep_dispatch_enabled`
 runtime setting (default false) until the operator/version decisions are
 recorded.
 
@@ -206,7 +210,7 @@ Cancellation:
 ## 8. Uncertain external outcomes
 
 Failure codes and retryability (full table in the step
-[README](../aap-workflow/README.md#failure-behavior)); the security-relevant
+[README](../aap-wf/README.md#failure-behavior)); the security-relevant
 property is that **nothing uncertain is retried by re-launching**:
 
 | Situation | Outcome | Retryable |
@@ -260,7 +264,7 @@ connection contract; it does not define its own cluster connection.
 - The AO↔EP boundary is the existing `WorkExecute` command path plus the
   `syntara.aap` integration projection; AO does not create OpenShift Pods/Jobs
   itself. Step images are referenced per-work via the registry
-  (`RELATED_IMAGE_AAP_WORKFLOW` override available).
+  (`RELATED_IMAGE_AAP_WF` override available).
 
 **Unresolved — operator responsibilities (epic open question 1, AAP-98912):**
 whether the operator registers step definitions and image references in AO,

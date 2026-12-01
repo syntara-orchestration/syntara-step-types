@@ -5,12 +5,12 @@ WORKDIR /app
 
 FROM base AS builder
 # Runtime closure exported from uv.lock. Regenerate with the command in the file header.
-COPY aap-workflow/requirements.txt /tmp/requirements.txt
-COPY aap-workflow/build-requirements.txt /tmp/build-requirements.txt
+COPY aap-wf/requirements.txt /tmp/requirements.txt
+COPY aap-wf/build-requirements.txt /tmp/build-requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r /tmp/requirements.txt
-COPY aap-workflow/pyproject.toml /app/pyproject.toml
-COPY aap-workflow/manifest.yaml /app/manifest.yaml
-COPY aap-workflow/src /app/src
+COPY aap-wf/pyproject.toml /app/pyproject.toml
+COPY aap-wf/manifest.yaml /app/manifest.yaml
+COPY aap-wf/src /app/src
 # Build tools stay out of the runtime prefix. The local tree is installed with
 # --no-deps so pip cannot resolve a newer dependency than the lockfile.
 RUN pip install --no-cache-dir --require-hashes --only-binary :all: \
@@ -23,7 +23,7 @@ RUN pip install --no-cache-dir --require-hashes --only-binary :all: \
 FROM base
 COPY --from=builder /usr/local/lib/python3.12 /usr/local/lib/python3.12
 COPY --from=builder /usr/local/bin /usr/local/bin
-COPY aap-workflow/runtime-config.json /opt/syntara/runtime-config.json
+COPY aap-wf/runtime-config.json /opt/syntara/runtime-config.json
 # Production entrypoint: the SDK runtime server. It requires mutual TLS via
 # SYNTARA_RUNTIME_GRPC_TLS_CERT/_KEY/_TLS_CLIENT_CA (mounted by the platform)
 # and refuses to start without them; the listener address comes from

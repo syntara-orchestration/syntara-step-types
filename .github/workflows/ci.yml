@@ -17,7 +17,7 @@ concurrency:
 
 env:
   # 0.6+ required: `uv export --no-annotate` (used by
-  # tests/test_aap_workflow_requirements.py) is rejected by 0.5.x.
+  # tests/test_aap_wf_requirements.py) is rejected by 0.5.x.
   UV_VERSION: '0.12.x'
 
 jobs:

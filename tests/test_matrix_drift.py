@@ -73,12 +73,12 @@ def freezes() -> dict[str, dict]:
     return {entry["plugin"]: entry for entry in entries}
 
 
-@pytest.mark.parametrize("plugin", ["script-python", "script-bash", "http-request", "aap-workflow"])
+@pytest.mark.parametrize("plugin", ["script-python", "script-bash", "http-request", "aap-wf"])
 def test_every_plugin_has_a_freeze(freezes: dict[str, dict], plugin: str) -> None:
     assert plugin in freezes, f"{plugin}: no output_freeze block in the matrix"
 
 
-@pytest.mark.parametrize("plugin", ["script-python", "script-bash", "http-request", "aap-workflow"])
+@pytest.mark.parametrize("plugin", ["script-python", "script-bash", "http-request", "aap-wf"])
 def test_required_fields_match_manifest(freezes: dict[str, dict], plugin: str) -> None:
     required, _properties = _freeze_view(_manifest_output(plugin))
     frozen = set(freezes[plugin]["required"])
@@ -87,7 +87,7 @@ def test_required_fields_match_manifest(freezes: dict[str, dict], plugin: str) -
     )
 
 
-@pytest.mark.parametrize("plugin", ["script-python", "script-bash", "http-request", "aap-workflow"])
+@pytest.mark.parametrize("plugin", ["script-python", "script-bash", "http-request", "aap-wf"])
 def test_optional_fields_exist_in_manifest(freezes: dict[str, dict], plugin: str) -> None:
     required, properties = _freeze_view(_manifest_output(plugin))
     optional = set(freezes[plugin].get("optional", []))
@@ -97,7 +97,7 @@ def test_optional_fields_exist_in_manifest(freezes: dict[str, dict], plugin: str
     )
 
 
-@pytest.mark.parametrize("plugin", ["script-python", "script-bash", "http-request", "aap-workflow"])
+@pytest.mark.parametrize("plugin", ["script-python", "script-bash", "http-request", "aap-wf"])
 def test_no_undeclared_frozen_fields(freezes: dict[str, dict], plugin: str) -> None:
     """Every manifest output property is accounted for in the freeze."""
     _required, properties = _freeze_view(_manifest_output(plugin))
@@ -108,7 +108,7 @@ def test_no_undeclared_frozen_fields(freezes: dict[str, dict], plugin: str) -> N
     )
 
 
-@pytest.mark.parametrize("plugin", ["script-python", "script-bash", "http-request", "aap-workflow"])
+@pytest.mark.parametrize("plugin", ["script-python", "script-bash", "http-request", "aap-wf"])
 def test_frozen_field_types_match_manifest(freezes: dict[str, dict], plugin: str) -> None:
     """The matrix freezes a JSON Schema type per field; assert it against the manifest."""
     _required, properties = _freeze_view(_manifest_output(plugin))

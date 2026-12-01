@@ -91,9 +91,11 @@ def validate_aap_endpoint(runtime_context: Mapping[str, Any]) -> str:
         raise _endpoint_error("The configured AAP endpoint must not include a query or fragment.")
     if parsed.path not in ("", "/"):
         raise _endpoint_error("The configured AAP endpoint must be a bare origin.")
+    # Normalize the trailing slash so API path concatenation never produces
+    # "//api/controller/v2/..." (the job URL builder strips it separately).
     # Log the host only — never credentials, paths, or the full URL.
     logger.info("AAP endpoint configured (host=%s)", parsed.hostname)
-    return endpoint
+    return endpoint.rstrip("/")
 
 
 def _require_tls_settings(runtime_context: Mapping[str, Any]) -> tuple[bool, str | None]:

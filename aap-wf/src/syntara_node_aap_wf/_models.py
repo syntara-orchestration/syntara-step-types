@@ -19,7 +19,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 
-class AapWorkflowInput(BaseModel):
+class AapWfInput(BaseModel):
     """Launch inputs for an AAP workflow job template."""
 
     model_config = ConfigDict(extra="forbid")
@@ -39,7 +39,7 @@ class AapWorkflowInput(BaseModel):
     timeout: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
-    def _validate_template_and_inventory(self) -> AapWorkflowInput:
+    def _validate_template_and_inventory(self) -> AapWfInput:
         has_organization = self.organization_id is not None or self.organization_name is not None
         if self.workflow_job_template_id is None:
             if self.workflow_job_template_name is None:
@@ -58,7 +58,7 @@ class AapWorkflowInput(BaseModel):
         return self
 
 
-class AapWorkflowOutput(BaseModel):
+class AapWfOutput(BaseModel):
     """Observed result of a launched AAP workflow job.
 
     Preserves the adapter's discriminated result union on ``status``:
@@ -93,7 +93,7 @@ class AapWorkflowOutput(BaseModel):
         return {key: value for key, value in handler(self).items() if value is not None}
 
     @model_validator(mode="after")
-    def _validate_union_branch(self) -> AapWorkflowOutput:
+    def _validate_union_branch(self) -> AapWfOutput:
         if self.status == "completed":
             missing = [
                 name

@@ -224,13 +224,13 @@ output_freeze:
 
 | Field | Value |
 |---|---|
-| AO node type | `aap_workflow_job_template` |
+| AO node type | `aap_wf_job_template` |
 | AO activity today | launch/poll Controller in-process (`aap_workflow_job_template_activity`) |
-| Plugin on step-types `devel` | `syntara` / `aap-workflow` / Action `aap-workflow` |
-| **Step identity** | `syntara.aap.aap-workflow` |
-| Local image | `localhost/syntara-node-aap-workflow:<tag>` (`Makefile` `NODES`) |
-| Workload image ID | `aap-workflow-runner` |
-| Konflux / Quay (devel) | `…/ao-aap-workflow-rhel9:…` (provisional pipelines; release route AAP-98910/98911) |
+| Plugin on step-types `devel` | `syntara` / `aap-wf` / Action `aap-wf` |
+| **Step identity** | `syntara.aap.aap-wf` |
+| Local image | `localhost/syntara-node-aap-wf:<tag>` (`Makefile` `NODES`) |
+| Workload image ID | `aap-wf-runner` |
+| Konflux / Quay (devel) | `…/ao-aap-wf-rhel9:…` (provisional pipelines; release route AAP-98910/98911) |
 | EP status | Deferred / hybrid; AO invocation tracked in AAP-98873/AAP-98908 |
 
 **Input mapping** — the adapter's full author surface is preserved (template
@@ -241,7 +241,7 @@ integration and credential into the step's runtime context
 (`aapEndpoint` / `aapVerifySsl` / `aapCaCertificate`) and the declared
 `syntara.aap.credential` binding. The full compatibility record — including
 the reserved `_syntara_launch_token` extra_vars key — is tracked on
-AAP-98907 and in `aap-workflow/README.md`.
+AAP-98907 and in `aap-wf/README.md`.
 
 **Output freeze (business → `${node.*}`)** — the plugin's business output is
 itself the adapter's discriminated union on `status` (Completed/Failed), so
@@ -267,12 +267,12 @@ to preserve today's behavior (the in-process activity failed the node with
 the output attached as error data).
 
 <!-- Machine-checked output freeze (see tests/test_matrix_drift.py). Do not
-edit without updating aap-workflow/manifest.yaml. For the union, required =
+edit without updating aap-wf/manifest.yaml. For the union, required =
 required on at least one branch; the types map records the primary
 (non-null) type per field. -->
 ```yaml
 output_freeze:
-  plugin: aap-workflow
+  plugin: aap-wf
   required: [status, workflow_job_id, workflow_job_status, error, created, started, finished]
   optional: [workflow_job_url, artifacts]
   types:

@@ -17,14 +17,14 @@ from queue import Queue
 from types import SimpleNamespace
 
 import pytest
-from syntara_node_aap_workflow.executor import POLL_INTERVAL_SECONDS
+from syntara_node_aap_wf.executor import POLL_INTERVAL_SECONDS
 from syntara_plugin.runtime.protocol import container_pb2, container_pb2_grpc
 
 from tests.integration.service_types import AAP_TEST_TOKEN, ImageServices
 
 pytestmark = pytest.mark.integration
 
-_STEP_REVISION_ID = "syntara.aap.aap-workflow"
+_STEP_REVISION_ID = "syntara.aap.aap-wf"
 _RUNTIME_ABI = "syntara.container/v1alpha1"
 _CREDENTIAL = "syntara.aap.credential"
 _PREFIX = "/api/controller/v2"
@@ -152,10 +152,10 @@ def _run_failure(
 
 
 def test_successful_workflow(
-    aap_workflow_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
+    aap_wf_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
 ) -> None:
     output = _run(
-        aap_workflow_stub,
+        aap_wf_stub,
         inputs={"workflow_job_template_id": 42, "extra_vars": {"env": "prod"}},
         aap_environment=aap_environment,
     )
@@ -178,10 +178,10 @@ def test_successful_workflow(
 
 
 def test_failed_parent_returns_failed_branch(
-    aap_workflow_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
+    aap_wf_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
 ) -> None:
     output = _run(
-        aap_workflow_stub, inputs={"workflow_job_template_id": 43}, aap_environment=aap_environment
+        aap_wf_stub, inputs={"workflow_job_template_id": 43}, aap_environment=aap_environment
     )
     assert output["status"] == "failed"
     assert output["workflow_job_id"] == 8
@@ -190,10 +190,10 @@ def test_failed_parent_returns_failed_branch(
 
 
 def test_template_name_lookup(
-    aap_workflow_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
+    aap_wf_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
 ) -> None:
     output = _run(
-        aap_workflow_stub,
+        aap_wf_stub,
         inputs={
             "workflow_job_template_name": "example-workflow",
             "organization_name": "Default",
@@ -205,10 +205,10 @@ def test_template_name_lookup(
 
 
 def test_missing_template(
-    aap_workflow_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
+    aap_wf_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
 ) -> None:
     failure = _run_failure(
-        aap_workflow_stub,
+        aap_wf_stub,
         inputs={
             "workflow_job_template_name": "does-not-exist",
             "organization_name": "Default",
@@ -219,10 +219,10 @@ def test_missing_template(
 
 
 def test_launch_authentication_failure(
-    aap_workflow_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
+    aap_wf_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
 ) -> None:
     failure = _run_failure(
-        aap_workflow_stub,
+        aap_wf_stub,
         inputs={"workflow_job_template_id": 44},
         aap_environment=aap_environment,
         credential_document={"token": "wrong-token"},  # gateway rejects it
@@ -231,19 +231,19 @@ def test_launch_authentication_failure(
 
 
 def test_launch_missing_template_id(
-    aap_workflow_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
+    aap_wf_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
 ) -> None:
     failure = _run_failure(
-        aap_workflow_stub, inputs={"workflow_job_template_id": 45}, aap_environment=aap_environment
+        aap_wf_stub, inputs={"workflow_job_template_id": 45}, aap_environment=aap_environment
     )
     assert failure.code == "NOT_FOUND"
 
 
 def test_missing_endpoint_fails_before_credential(
-    aap_workflow_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
+    aap_wf_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
 ) -> None:
     failure = _run_failure(
-        aap_workflow_stub,
+        aap_wf_stub,
         inputs={"workflow_job_template_id": 42},
         aap_environment={},  # no aapEndpoint
     )
@@ -251,10 +251,10 @@ def test_missing_endpoint_fails_before_credential(
 
 
 def test_bad_credential_fails(
-    aap_workflow_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
+    aap_wf_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
 ) -> None:
     failure = _run_failure(
-        aap_workflow_stub,
+        aap_wf_stub,
         inputs={"workflow_job_template_id": 42},
         aap_environment=aap_environment,
         credential_document={},  # no auth fields
@@ -263,13 +263,13 @@ def test_bad_credential_fails(
 
 
 def test_uncertain_launch_adopts_correlated_job(
-    aap_workflow_stub: container_pb2_grpc.ContainerServiceStub,
+    aap_wf_stub: container_pb2_grpc.ContainerServiceStub,
     aap_environment: dict,
     image_services: ImageServices,
 ) -> None:
     """Template 48 drops the launch response; the executor must adopt, not re-POST."""
     output = _run(
-        aap_workflow_stub,
+        aap_wf_stub,
         inputs={"workflow_job_template_id": 48},
         aap_environment=aap_environment,
         timeout_seconds=25,
@@ -280,7 +280,7 @@ def test_uncertain_launch_adopts_correlated_job(
 
 
 def test_cancellation_requests_aap_cancel(
-    aap_workflow_stub: container_pb2_grpc.ContainerServiceStub,
+    aap_wf_stub: container_pb2_grpc.ContainerServiceStub,
     aap_environment: dict,
     image_services: ImageServices,
 ) -> None:
@@ -289,7 +289,7 @@ def test_cancellation_requests_aap_cancel(
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as caller:
         outcome = caller.submit(
             lambda: _execute_aap(
-                aap_workflow_stub,
+                aap_wf_stub,
                 inputs={"workflow_job_template_id": 47},
                 aap_environment=aap_environment,
                 invocation_id=invocation_id,
@@ -305,7 +305,7 @@ def test_cancellation_requests_aap_cancel(
         else:
             pytest.fail("Fake AAP gateway never received the launch")
 
-        response = aap_workflow_stub.Cancel(
+        response = aap_wf_stub.Cancel(
             container_pb2.CancelRequest(invocation_id=invocation_id), timeout=2
         )
         assert response.accepted
@@ -330,10 +330,10 @@ def test_cancellation_requests_aap_cancel(
 
 
 def test_timeout_with_known_job(
-    aap_workflow_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
+    aap_wf_stub: container_pb2_grpc.ContainerServiceStub, aap_environment: dict
 ) -> None:
     failure = _run_failure(
-        aap_workflow_stub,
+        aap_wf_stub,
         inputs={"workflow_job_template_id": 47, "timeout": 2},
         aap_environment=aap_environment,
         timeout_seconds=15,
@@ -344,13 +344,13 @@ def test_timeout_with_known_job(
 
 def test_container_logs_do_not_leak_the_credential(
     image_services: ImageServices,
-    aap_workflow_stub: container_pb2_grpc.ContainerServiceStub,
+    aap_wf_stub: container_pb2_grpc.ContainerServiceStub,
     aap_environment: dict,
 ) -> None:
     import subprocess
 
     _run(
-        aap_workflow_stub,
+        aap_wf_stub,
         inputs={"workflow_job_template_id": 42, "extra_vars": {"secretish": "leaky"}},
         aap_environment=aap_environment,
     )

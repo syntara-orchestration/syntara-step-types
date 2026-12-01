@@ -77,7 +77,7 @@ entrypoint only after the reconciliation note below exists.
 - [x] Update `uv.lock` / dev dependency group (`syntara-plugin-sdk`) and the new
   step's `CONTRACTS_VERSION` pin to the agreed version.
   **Done: lock + venv bumped to `0.1.0a6`; `make check` passes (71 unit tests).
-  See [aap-workflow-sdk-verification.md](aap-workflow-sdk-verification.md).**
+  See [aap-wf-sdk-verification.md](aap-wf-sdk-verification.md).**
 - [x] Verify the contracts expose what the Workflow step needs: `ActionStep`,
   `ContainerInvocationError`, `FailureCode` (including `AUTHENTICATION_FAILED`,
   `AUTHORIZATION_FAILED`, `NOT_FOUND`, `OUTCOME_UNKNOWN`),
@@ -93,7 +93,7 @@ entrypoint only after the reconciliation note below exists.
   invocation/result transport, lifecycle, limits, credential delivery, and cleanup.
   Select the process model there. A persistent gRPC service is allowed only when
   that note selects it.
-  **Done: [aap-workflow-sdk-verification.md](aap-workflow-sdk-verification.md) —
+  **Done: [aap-wf-sdk-verification.md](aap-wf-sdk-verification.md) —
   selects cold-start, single-invocation pods running the SDK synchronous gRPC
   ContainerService.**
 - [ ] In the same note, record the approved OpenShift security context this image
@@ -110,8 +110,8 @@ entrypoint only after the reconciliation note below exists.
 
 ## Step 1 — Scaffold the package
 
-- [x] Create `aap-workflow/` using the `http-request/` package layout:
-  `pyproject.toml` (`syntara-node-aap-workflow`), `Containerfile`, `manifest.yaml`,
+- [x] Create `aap-wf/` using the `http-request/` package layout:
+  `pyproject.toml` (`syntara-node-aap-wf`), `Containerfile`, `manifest.yaml`,
   `example.json`, `syntara-plugin.yaml`, `runtime-bindings.yaml`, `plugin.yaml`,
   `README.md`. The `__main__` entrypoint and any gRPC server follow the Step 0
   runtime note.
@@ -120,7 +120,7 @@ entrypoint only after the reconciliation note below exists.
 - [x] Add the step to the `Makefile`: `NODES`, `SDK_PLUGINS`, `PYTHON_PACKAGES`,
   and the per-node case arms (build/run filters).
 - [x] Add provisional `.tekton` pipelines
-  (`ao-aap-workflow-devel-{pull-request,push}.yaml`, `early-access` variants — rhel9 removed from pipeline file and SA names per PR #52 review)
+  (`ao-aap-wf-devel-{pull-request,push}.yaml`, `early-access` variants — rhel9 removed from pipeline file and SA names per PR #52 review)
   following the existing step pipelines. Label them as dev scaffolding so
   AAP-98910 can replace the build system when the release route is confirmed.
 
@@ -182,7 +182,7 @@ resolved endpoint and credential from Step 2.
   preserve that shape unless AAP-95478 approves a flatter contract. A
   child-job summary and an elapsed field are new aggregation; add either one
   only after open decision 1 is recorded and approved.
-  **Done: union restored — `AapWorkflowOutput` carries a `status` discriminator
+  **Done: union restored — `AapWfOutput` carries a `status` discriminator
   with branch-required fields enforced by a model validator, and
   `manifest.yaml` output is the adapter's `oneOf` (Completed/Failed). No
   child-job summary or elapsed field added.**
@@ -337,7 +337,7 @@ auth/endpoint/TLS validation, launch-body parity, rejection mapping, pre/post-
 send loss, transient poll retries, consecutive-error cap, timeout vs lost
 contact, cancellation with and without a successful cancel, correlation-token
 adoption, label creation, serialized-result schema parity). Integration tests
-(`tests/integration/test_aap_workflow_grpc.py`, 12 tests) exercise the built
+(`tests/integration/test_aap_wf_grpc.py`, 12 tests) exercise the built
 image through its gRPC front door against a controlled fake AAP gateway over
 TLS: success with artifacts and manifest output-key agreement, failed parent,
 name lookup, missing template, 401, missing endpoint, bad credential,
@@ -360,7 +360,7 @@ approved).
   Security review.
 
 
-**Step 7 implemented:** `aap-workflow/README.md` completed (prerequisites,
+**Step 7 implemented:** `aap-wf/README.md` completed (prerequisites,
 inputs/outputs, failure-behavior table, cancellation behavior); compatibility
 record against the in-process step (11
 intentional differences + withheld items, addressed to AAP-98908); AAP-98909

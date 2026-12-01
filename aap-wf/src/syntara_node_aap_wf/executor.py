@@ -6,11 +6,16 @@ Mirrors the in-process adapter (``aap_workflow_job_template_activity.py`` and
 - Template/inventory/label resolution happens before launch; connection loss
   or a retryable HTTP status **before** the launch POST is sent maps to
   ``UPSTREAM_TRANSIENT`` (retryable, bounded internal retries).
-- Anything after the launch POST is sent is non-retryable: a lost launch
-  response is reconciled through a per-attempt correlation token carried in a
-  reserved ``extra_vars`` key — workflow jobs for the template carrying the
-  token are adopted in any state (terminal included), never re-launched. At
-  most one further launch follows a lookup that finds nothing.
+- Anything after the launch POST is sent is non-retryable: a lost or
+  ambiguous (5xx) launch response is reconciled through a per-attempt
+  correlation token carried in a reserved ``extra_vars`` key — workflow jobs
+  for the template carrying the token are adopted in any state (terminal
+  included), never re-launched. A reconciliation that finds no correlated job
+  is ``OUTCOME_UNKNOWN``: an empty lookup is not proof the launch did not
+  happen (the job may not be visible to the list endpoint yet), and the v2
+  launch API offers no idempotency mechanism, so a second POST could
+  duplicate the workflow. AO's ``reconciliation_required`` path owns the
+  follow-up.
 - Only the parent workflow job is polled; the parent's terminal status is the
   step's terminal status. Poll-time 429/500/502/503/504 and connection errors
   retry inside the loop with a bounded consecutive-error cap.
@@ -38,7 +43,7 @@ import httpx
 from syntara_plugin.runtime import ContainerInvocationError, FailureCode
 
 from ._auth import AapResolvedAuth
-from ._models import AapWorkflowInput, AapWorkflowOutput
+from ._models import AapWfInput, AapWfOutput
 from ._result import bound_result_size, build_workflow_job_url
 
 logger = logging.getLogger(__name__)
@@ -64,13 +69,19 @@ MAX_CONSECUTIVE_POLL_ERRORS = 5  # matches aap_common.py
 MAX_RESOLUTION_ATTEMPTS = 3
 RESOLUTION_BACKOFF_SECONDS = 1.0
 
-# Uncertain-launch reconciliation (plan Step 5): each attempt carries a unique
-# correlation token in a reserved extra_vars key. A lost launch response is
-# reconciled by looking up workflow jobs for the template that carry the
-# token, in any state. Adopting "any running job for this template" is
-# forbidden — it can bind another author's run.
+# Uncertain-launch reconciliation (plan Step 5): each launch carries a unique
+# correlation token in a reserved extra_vars key. A lost or ambiguous (5xx)
+# launch response is reconciled by looking up workflow jobs for the template
+# that carry the token, in any state. Adopting "any running job for this
+# template" is forbidden — it can bind another author's run. A launch is
+# never re-POSTed: the v2 launch API has no idempotency mechanism, so a
+# second POST could duplicate the workflow.
 LAUNCH_TOKEN_EXTRA_VAR = "_syntara_launch_token"
-MAX_LAUNCH_ATTEMPTS = 2  # first POST plus at most one further launch
+# A received 5xx does not prove the launch was rejected — a proxy can time
+# out after AAP accepted and created the job — so these statuses are
+# reconciled like a lost response. 429 is a throttle before acceptance and
+# stays REMOTE_REJECTED.
+AMBIGUOUS_LAUNCH_STATUSES = frozenset({500, 502, 503, 504})
 
 # Label guards (aap_common.py security limits).
 MAX_LABELS_PER_WORKFLOW = 100
@@ -115,12 +126,29 @@ def _http_verify(connection: AapResolvedAuth) -> bool | ssl.SSLContext:
     return True
 
 
-class _AapClient:
-    """Thin httpx wrapper carrying auth, TLS, and the endpoint."""
+def _budget_timeout(deadline: float) -> httpx.Timeout:
+    """Bound a single request by the remaining execution budget.
 
-    def __init__(self, client: httpx.AsyncClient, connection: AapResolvedAuth) -> None:
+    The client's 30-second read timeout applies only when more budget remains;
+    a request that would outlive the budget fails as an ``httpx`` timeout and
+    flows into the existing transient/uncertainty handling instead of blocking
+    the step past its declared limit.
+    """
+    remaining = deadline - monotonic()
+    read = min(HTTP_TIMEOUT.read or 30.0, max(remaining, 0.001))
+    connect = min(HTTP_TIMEOUT.connect or 10.0, max(remaining, 0.001))
+    return httpx.Timeout(read, connect=connect)
+
+
+class _AapClient:
+    """Thin httpx wrapper carrying auth, TLS, the endpoint, and the budget."""
+
+    def __init__(
+        self, client: httpx.AsyncClient, connection: AapResolvedAuth, deadline: float
+    ) -> None:
         self._client = client
         self._connection = connection
+        self._deadline = deadline
         self._basic_auth = (
             httpx.BasicAuth(*connection.basic_auth) if connection.basic_auth else None
         )
@@ -131,6 +159,7 @@ class _AapClient:
             params=params,
             headers=self._connection.auth_headers,
             auth=self._basic_auth or httpx.USE_CLIENT_DEFAULT,
+            timeout=_budget_timeout(self._deadline),
         )
 
     async def post(self, path: str, json_body: dict[str, Any] | None = None) -> httpx.Response:
@@ -139,6 +168,7 @@ class _AapClient:
             json=json_body,
             headers=self._connection.auth_headers,
             auth=self._basic_auth or httpx.USE_CLIENT_DEFAULT,
+            timeout=_budget_timeout(self._deadline),
         )
 
 
@@ -236,7 +266,7 @@ async def _with_resolution_retries[T](operation: Callable[[], Awaitable[T]], wha
     ) from last_error
 
 
-async def _resolve_template_id(aap: _AapClient, inputs: AapWorkflowInput) -> int:
+async def _resolve_template_id(aap: _AapClient, inputs: AapWfInput) -> int:
     if inputs.workflow_job_template_id is not None:
         return inputs.workflow_job_template_id
     return await _with_resolution_retries(
@@ -251,7 +281,7 @@ async def _resolve_template_id(aap: _AapClient, inputs: AapWorkflowInput) -> int
     )
 
 
-async def _resolve_inventory_id(aap: _AapClient, inputs: AapWorkflowInput) -> int | None:
+async def _resolve_inventory_id(aap: _AapClient, inputs: AapWfInput) -> int | None:
     if inputs.inventory_id is not None:
         return inputs.inventory_id
     if inputs.inventory_name is not None:
@@ -268,7 +298,7 @@ async def _resolve_inventory_id(aap: _AapClient, inputs: AapWorkflowInput) -> in
     return None
 
 
-def _organization_selector(inputs: AapWorkflowInput) -> str | int:
+def _organization_selector(inputs: AapWfInput) -> str | int:
     """The effective organization selector; an ID takes precedence over a name."""
     if inputs.organization_id is not None:
         return inputs.organization_id
@@ -303,7 +333,7 @@ def _validate_labels(labels: list[str]) -> None:
             )
 
 
-async def _resolve_organization_id(aap: _AapClient, inputs: AapWorkflowInput) -> int:
+async def _resolve_organization_id(aap: _AapClient, inputs: AapWfInput) -> int:
     if inputs.organization_id is not None:
         return inputs.organization_id
     response = await aap.get(f"{AAP_API_PREFIX}/organizations/", {"name": inputs.organization_name})
@@ -366,21 +396,62 @@ async def _resolve_label_id(aap: _AapClient, name: str, org_id: int) -> int:
     return int(create.json()["id"])
 
 
-async def _resolve_label_ids(aap: _AapClient, inputs: AapWorkflowInput) -> list[int]:
-    """Resolve label names to IDs, creating missing labels (adapter behavior)."""
+async def _template_organization_id(aap: _AapClient, template_id: int) -> int:
+    """Derive the label organization from the selected template's detail."""
+    response = await aap.get(f"{AAP_API_PREFIX}/workflow_job_templates/{template_id}/")
+    if response.status_code in (401, 403, 404):
+        raise _map_status_error(response.status_code, "workflow job template detail")
+    if response.status_code in LAUNCH_RETRYABLE_STATUSES or response.status_code >= 500:
+        raise _failure(
+            FailureCode.UPSTREAM_TRANSIENT,
+            f"Workflow job template detail lookup failed: HTTP {response.status_code}.",
+            retryable=True,
+        )
+    try:
+        organization = response.json().get("organization")
+    except ValueError:
+        raise _failure(
+            FailureCode.UPSTREAM_TRANSIENT,
+            "Workflow job template detail lookup returned invalid data.",
+            retryable=True,
+        ) from None
+    if not isinstance(organization, int):
+        raise _failure(
+            FailureCode.REMOTE_REJECTED,
+            f"Workflow job template {template_id} has no organization; "
+            "labels cannot be resolved for it.",
+            outcome="not_started",
+        )
+    return organization
+
+
+async def _resolve_label_ids(aap: _AapClient, inputs: AapWfInput, template_id: int) -> list[int]:
+    """Resolve label names to IDs, creating missing labels (adapter behavior).
+
+    Labels are organization-scoped. An explicit organization selector wins;
+    template-ID-only inputs derive the organization from the selected
+    template so multi-organization instances do not fail with an unfiltered
+    (and therefore ambiguous) organization lookup.
+    """
     _validate_labels(inputs.labels)
     if not inputs.labels:
         return []
-    org_id = await _with_resolution_retries(
-        lambda: _resolve_organization_id(aap, inputs), "organization lookup"
-    )
+    if inputs.organization_id is not None or inputs.organization_name is not None:
+        org_id = await _with_resolution_retries(
+            lambda: _resolve_organization_id(aap, inputs), "organization lookup"
+        )
+    else:
+        org_id = await _with_resolution_retries(
+            lambda: _template_organization_id(aap, template_id),
+            "workflow job template detail lookup",
+        )
     label_ids: list[int] = []
     for name in inputs.labels:
         label_ids.append(await _resolve_label_id(aap, name, org_id))
     return label_ids
 
 
-def _build_launch_body(inputs: AapWorkflowInput, inventory_id: int | None) -> dict[str, Any]:
+def _build_launch_body(inputs: AapWfInput, inventory_id: int | None) -> dict[str, Any]:
     """Build the launch body, matching the adapter's _LAUNCH_BODY_FIELDS."""
     body: dict[str, Any] = {}
     if inventory_id is not None:
@@ -452,20 +523,38 @@ async def _find_token_job(aap: _AapClient, template_id: int, token: str) -> int 
     return matches[0]
 
 
+async def _reconcile_launch(aap: _AapClient, template_id: int, token: str, what: str) -> int:
+    """Resolve an uncertain launch through the correlation token.
+
+    Adopts the correlated job when the lookup finds one; otherwise raises
+    ``OUTCOME_UNKNOWN`` — an empty lookup is not proof the launch did not
+    happen (the job may not be visible to the list endpoint yet), and a
+    second POST could duplicate the workflow.
+    """
+    adopted = await _find_token_job(aap, template_id, token)
+    if adopted is not None:
+        logger.info(
+            "Adopted correlated AAP workflow job after %s (template_id=%s, job_id=%s)",
+            what,
+            template_id,
+            adopted,
+        )
+        return adopted
+    raise _failure(
+        FailureCode.OUTCOME_UNKNOWN,
+        f"The AAP workflow launch request was {what}, and no correlated "
+        "workflow job was found; the workflow may still have been created.",
+    )
+
+
 async def _launch_attempt(
     aap: _AapClient,
     launch_url: str,
     body: dict[str, Any],
     template_id: int,
     token: str,
-    attempt: int,
-) -> int | None:
-    """POST one launch attempt.
-
-    Returns the job id when the launch or a reconciliation succeeds. Returns
-    ``None`` when the response was lost, no correlated job exists, and one
-    further POST is still allowed.
-    """
+) -> int:
+    """POST one launch attempt. Never re-POSTs after an uncertain outcome."""
     try:
         response = await aap.post(launch_url, body)
     except httpx.ConnectError as exc:
@@ -475,37 +564,22 @@ async def _launch_attempt(
             "Failed to connect to AAP for the workflow launch.",
             retryable=True,
         ) from exc
-    except httpx.HTTPError as exc:
-        # The POST may have been sent — reconcile via the token before any
-        # further POST. Adopt a matching job; never adopt on status alone.
-        adopted = await _find_token_job(aap, template_id, token)
-        if adopted is not None:
-            logger.info(
-                "Adopted correlated AAP workflow job after lost launch response "
-                "(template_id=%s, job_id=%s)",
-                template_id,
-                adopted,
-            )
-            return adopted
-        if attempt >= MAX_LAUNCH_ATTEMPTS:
-            raise _failure(
-                FailureCode.OUTCOME_UNKNOWN,
-                "The AAP workflow launch request was sent but its response was "
-                "lost, and no correlated workflow job was found.",
-            ) from exc
-        logger.info(
-            "Launch response lost with no correlated job; one further launch "
-            "attempt allowed (attempt=%s)",
-            attempt,
-        )
-        return None
+    except httpx.HTTPError:
+        # The POST may have been sent — reconcile via the token. Adopt a
+        # matching job; never adopt on status alone, never re-POST.
+        return await _reconcile_launch(aap, template_id, token, "sent but its response was lost")
 
-    if response.status_code in LAUNCH_RETRYABLE_STATUSES:
-        # A received retryable status proves the launch did not happen; still
-        # non-retryable once a launch request was sent (plan Step 5).
+    if response.status_code in AMBIGUOUS_LAUNCH_STATUSES:
+        # A received 5xx does not prove rejection — a proxy can time out after
+        # AAP accepted and created the job. Reconcile like a lost response.
+        return await _reconcile_launch(
+            aap, template_id, token, f"rejected with an ambiguous HTTP {response.status_code}"
+        )
+    if response.status_code == 429:
+        # Throttled before acceptance — the launch did not happen.
         raise _failure(
             FailureCode.REMOTE_REJECTED,
-            f"Workflow job template launch rejected: HTTP {response.status_code}.",
+            "Workflow job template launch rejected: HTTP 429.",
         )
     if response.status_code >= 400:
         raise _map_status_error(response.status_code, "workflow job template launch")
@@ -524,7 +598,7 @@ async def _launch_attempt(
 
 async def _launch(
     aap: _AapClient,
-    inputs: AapWorkflowInput,
+    inputs: AapWfInput,
     cancellation: Event | None,
     deadline: float,
 ) -> tuple[int, int]:
@@ -549,7 +623,7 @@ async def _launch(
         )
     template_id = await _resolve_template_id(aap, inputs)
     inventory_id = await _resolve_inventory_id(aap, inputs)
-    label_ids = await _resolve_label_ids(aap, inputs)
+    label_ids = await _resolve_label_ids(aap, inputs, template_id)
 
     body = _build_launch_body(inputs, inventory_id)
     if label_ids:
@@ -557,30 +631,27 @@ async def _launch(
     merged_extra_vars = dict(body.get("extra_vars") or {})
     launch_url = f"{AAP_API_PREFIX}/workflow_job_templates/{template_id}/launch/"
 
-    for attempt in range(1, MAX_LAUNCH_ATTEMPTS + 1):
-        # Re-check immediately before every launch POST: a cancellation or an
-        # expired budget that arrived during resolution must not launch.
-        if _cancelled(cancellation):
-            raise _failure(
-                FailureCode.CANCELLED,
-                "The AAP workflow step was cancelled before launching.",
-                outcome="not_started",
-            )
-        if monotonic() >= deadline:
-            raise _failure(
-                FailureCode.TIMEOUT,
-                "The AAP workflow step did not launch before the timeout expired "
-                "during pre-launch resolution.",
-                outcome="not_started",
-            )
-        # Each attempt owns a unique correlation token carried in extra_vars.
-        token = uuid.uuid4().hex
-        body["extra_vars"] = {**merged_extra_vars, LAUNCH_TOKEN_EXTRA_VAR: token}
-        job_id = await _launch_attempt(aap, launch_url, body, template_id, token, attempt)
-        if job_id is not None:
-            return job_id, template_id
-
-    raise AssertionError("unreachable launch loop exit")
+    # Re-check immediately before the launch POST: a cancellation or an
+    # expired budget that arrived during resolution must not launch.
+    if _cancelled(cancellation):
+        raise _failure(
+            FailureCode.CANCELLED,
+            "The AAP workflow step was cancelled before launching.",
+            outcome="not_started",
+        )
+    if monotonic() >= deadline:
+        raise _failure(
+            FailureCode.TIMEOUT,
+            "The AAP workflow step did not launch before the timeout expired "
+            "during pre-launch resolution.",
+            outcome="not_started",
+        )
+    # The launch carries a unique correlation token used to reconcile an
+    # uncertain (lost or ambiguous) response without re-POSTing.
+    token = uuid.uuid4().hex
+    body["extra_vars"] = {**merged_extra_vars, LAUNCH_TOKEN_EXTRA_VAR: token}
+    job_id = await _launch_attempt(aap, launch_url, body, template_id, token)
+    return job_id, template_id
 
 
 async def _cancel_workflow_job(aap: _AapClient, job_id: int) -> None:
@@ -687,15 +758,13 @@ async def _poll_parent(
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
 
 
-def _result_from_job_data(
-    job_data: dict[str, Any], job_id: int, base_url: str
-) -> AapWorkflowOutput:
+def _result_from_job_data(job_data: dict[str, Any], job_id: int, base_url: str) -> AapWfOutput:
     status = str(job_data.get("status", "")).lower()
     job_url = build_workflow_job_url(base_url, job_id)
     if status in FAILURE_STATUSES:
         # Completed observation of a failed parent: the failed branch of the
         # result union (recorded decision for AAP-98908).
-        return AapWorkflowOutput(
+        return AapWfOutput(
             status="failed",
             workflow_job_id=job_id,
             workflow_job_url=job_url,
@@ -706,7 +775,7 @@ def _result_from_job_data(
             finished=job_data.get("finished"),
             error=f"AAP workflow job {job_id} finished with status: {status}",
         )
-    return AapWorkflowOutput(
+    return AapWfOutput(
         status="completed",
         workflow_job_id=job_id,
         workflow_job_url=job_url,
@@ -719,26 +788,37 @@ def _result_from_job_data(
 
 
 async def _execute(
-    inputs: AapWorkflowInput, connection: AapResolvedAuth, cancellation: Event | None
-) -> AapWorkflowOutput:
+    inputs: AapWfInput, connection: AapResolvedAuth, cancellation: Event | None
+) -> AapWfOutput:
     verify = _http_verify(connection)
+    # The budget covers resolution, launch, and observation from the start of
+    # execution, so a slow pre-launch phase cannot extend it, and every request
+    # is bounded by the remaining budget.
+    deadline = monotonic() + (
+        inputs.timeout if inputs.timeout is not None else DEFAULT_TIMEOUT_SECONDS
+    )
     async with httpx.AsyncClient(verify=verify, timeout=HTTP_TIMEOUT, trust_env=False) as client:
-        aap = _AapClient(client, connection)
-        # The budget covers resolution, launch, and observation from the start
-        # of execution, so a slow pre-launch phase cannot extend it.
-        deadline = monotonic() + (
-            inputs.timeout if inputs.timeout is not None else DEFAULT_TIMEOUT_SECONDS
-        )
+        aap = _AapClient(client, connection, deadline)
         job_id, _template_id = await _launch(aap, inputs, cancellation, deadline)
+        if monotonic() >= deadline:
+            # The launch completed but consumed the whole budget: report the
+            # known job id as an uncertain outcome rather than silently
+            # leaving a running workflow unobserved (plan Step 5 policy).
+            raise _failure(
+                FailureCode.OUTCOME_UNKNOWN,
+                f"AAP workflow job {job_id} launched successfully but the "
+                "execution budget expired before observation could start; the "
+                "workflow may still be running.",
+            )
         job_data = await _poll_parent(aap, job_id, deadline, cancellation)
         return bound_result_size(_result_from_job_data(job_data, job_id, connection.base_url))
 
 
-def execute_aap_workflow(
-    inputs: AapWorkflowInput,
+def execute_aap_wf(
+    inputs: AapWfInput,
     connection: AapResolvedAuth,
     cancellation: Event | None = None,
-) -> AapWorkflowOutput:
+) -> AapWfOutput:
     """Run the async AAP workflow operation from the synchronous SDK hook."""
     if cancellation is not None and cancellation.is_set():
         raise _failure(

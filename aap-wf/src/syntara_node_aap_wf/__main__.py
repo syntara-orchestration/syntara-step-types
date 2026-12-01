@@ -31,9 +31,9 @@ from syntara_plugin.runtime import (
     step_registry_from_bindings,
 )
 
-from syntara_node_aap_workflow import AapWorkflowStep
+from syntara_node_aap_wf import AapWfStep
 
-STEP_IDENTITY = "syntara.aap.aap-workflow"
+STEP_IDENTITY = "syntara.aap.aap-wf"
 GRPC_ADDRESS = "0.0.0.0:50051"
 
 
@@ -57,7 +57,7 @@ def create_bindings(manifest_path: Path | None = None) -> StepBindings:
     )
 
     bindings = StepBindings()
-    step = AapWorkflowStep()
+    step = AapWfStep()
     descriptor = StepDescriptor.for_installed_step(step, installed_step)
     bindings.bind(descriptor, step)
 

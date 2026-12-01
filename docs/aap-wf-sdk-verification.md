@@ -1,7 +1,7 @@
 # AAP Workflow step — SDK verification and runtime reconciliation (Step 0)
 
 Story: [AAP-98907](https://redhat.atlassian.net/browse/AAP-98907) ·
-Plan: [aap-workflow-plan.md](aap-workflow-plan.md) · Recorded: 2026-11-23
+Plan: [aap-wf-plan.md](aap-wf-plan.md) · Recorded: 2026-11-23
 
 ## 1. SDK publication status (ANSTRAT-2422)
 
@@ -147,7 +147,7 @@ approval.
 - [x] Publication confirmed on PyPI (`0.1.0a6`, 2026-11-17) — record on the Jira
   story that the ANSTRAT-2422 release blocker is satisfied for development.
 - [x] Contract surface verified against `0.1.0a6`.
-- [ ] Bump `uv.lock` and dev venv to `0.1.0a6`; the `aap-workflow` image installs
+- [ ] Bump `uv.lock` and dev venv to `0.1.0a6`; the `aap-wf` image installs
   the hashed `requirements.txt` export of that lock (existing steps' pins are
   updated when touched or in a coordinated bump).
 - [ ] Entry point and gRPC server scaffold follow §3 (cold-start,

@@ -15,13 +15,13 @@ from syntara_plugin.runtime import (
 )
 
 from ._auth import AAP_CREDENTIAL_NAME, resolve_aap_connection, validate_aap_integration
-from ._models import AapWorkflowInput, AapWorkflowOutput
-from .executor import execute_aap_workflow
+from ._models import AapWfInput, AapWfOutput
+from .executor import execute_aap_wf
 
 __all__ = [
-    "AapWorkflowInput",
-    "AapWorkflowOutput",
-    "AapWorkflowStep",
+    "AapWfInput",
+    "AapWfOutput",
+    "AapWfStep",
 ]
 
 # Hard admission limit: reserve 2 out of 10 gRPC threads for Cancel and Health RPCs.
@@ -54,7 +54,7 @@ def _to_step_failure(exc: ContainerInvocationError) -> StepFailure:
     )
 
 
-class AapWorkflowStep(ActionStep[AapWorkflowInput, AapWorkflowOutput]):
+class AapWfStep(ActionStep[AapWfInput, AapWfOutput]):
     """Launch an AAP workflow job template and observe it to a terminal status.
 
     The integration endpoint, TLS material, and credential arrive through the
@@ -62,7 +62,7 @@ class AapWorkflowStep(ActionStep[AapWorkflowInput, AapWorkflowOutput]):
     never as author input.
     """
 
-    def run(self, inputs: AapWorkflowInput, context: ExecutionContext) -> AapWorkflowOutput:
+    def run(self, inputs: AapWfInput, context: ExecutionContext) -> AapWfOutput:
         if not _EXECUTE_SEMAPHORE.acquire(blocking=False):
             raise StepFailure(
                 1,
@@ -87,7 +87,7 @@ class AapWorkflowStep(ActionStep[AapWorkflowInput, AapWorkflowOutput]):
                         outcome="not_started",
                     ) from exc
                 connection = resolve_aap_connection(integration, credential_doc)
-                return execute_aap_workflow(inputs, connection, context.cancellation)
+                return execute_aap_wf(inputs, connection, context.cancellation)
             except ContainerInvocationError as exc:
                 raise _to_step_failure(exc) from exc
         finally:

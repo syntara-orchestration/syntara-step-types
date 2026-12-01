@@ -306,7 +306,7 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                 ]
                 if plugin == "http-request":
                     command.extend(["--add-host", f"upstream.example:{_UPSTREAM_IP}"])
-                if plugin == "aap-workflow":
+                if plugin == "aap-wf":
                     # The fake AAP gateway answers for upstream.example on the
                     # shared internal network, at its own IP.
                     command.extend(["--add-host", f"upstream.example:{_AAP_UPSTREAM_IP}"])
@@ -317,8 +317,8 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                     # explicit dev-only insecure launcher instead.
                     command.extend(["--entrypoint", "python"])
                 command.append(images[plugin])
-                if plugin == "aap-workflow":
-                    command.extend(["-m", "syntara_node_aap_workflow", "--insecure"])
+                if plugin == "aap-wf":
+                    command.extend(["-m", "syntara_node_aap_wf", "--insecure"])
                 _command(command)
                 if plugin == "http-request":
                     user_id = _command([_PODMAN, "exec", name, "id", "-u"]).strip()
@@ -346,7 +346,7 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                             "Path('/tmp/upstream-ca.crt').read_bytes())",
                         ]
                     )
-                if plugin == "aap-workflow":
+                if plugin == "aap-wf":
                     user_id = _command([_PODMAN, "exec", name, "id", "-u"]).strip()
                     if user_id != "65532":
                         raise RuntimeError(
@@ -362,7 +362,7 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                 http=stubs["http-request"],
                 python=stubs["script-python"],
                 bash=stubs["script-bash"],
-                aap_workflow=stubs["aap-workflow"],
+                aap_wf=stubs["aap-wf"],
                 upstream_url=_UPSTREAM_URL,
                 https_upstream_url="https://upstream.example:8443",
                 aap_upstream_url=_AAP_UPSTREAM_URL,
@@ -427,8 +427,8 @@ def test_upstream(image_services: ImageServices) -> str:
 
 
 @pytest.fixture(scope="session")
-def aap_workflow_stub(image_services: ImageServices) -> container_pb2_grpc.ContainerServiceStub:
-    return image_services.aap_workflow
+def aap_wf_stub(image_services: ImageServices) -> container_pb2_grpc.ContainerServiceStub:
+    return image_services.aap_wf
 
 
 @pytest.fixture(scope="session")

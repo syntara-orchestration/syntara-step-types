@@ -13,10 +13,10 @@ from threading import Event
 import httpx
 import pytest
 import respx
-from syntara_node_aap_workflow import executor
-from syntara_node_aap_workflow._auth import AapResolvedAuth
-from syntara_node_aap_workflow._models import AapWorkflowInput
-from syntara_node_aap_workflow.executor import execute_aap_workflow
+from syntara_node_aap_wf import executor
+from syntara_node_aap_wf._auth import AapResolvedAuth
+from syntara_node_aap_wf._models import AapWfInput
+from syntara_node_aap_wf.executor import execute_aap_wf
 from syntara_plugin.runtime import ContainerInvocationError, FailureCode
 
 BASE = "https://aap.example.com"
@@ -62,7 +62,7 @@ def test_successful_launch_and_completion(monkeypatch: pytest.MonkeyPatch) -> No
     _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
 
-    output = execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+    output = execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
 
     assert output.status == "completed"
     assert output.workflow_job_id == 7
@@ -78,8 +78,8 @@ def test_launch_body_maps_fields_like_the_adapter(monkeypatch: pytest.MonkeyPatc
     route = _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
 
-    execute_aap_workflow(
-        AapWorkflowInput(
+    execute_aap_wf(
+        AapWfInput(
             workflow_job_template_id=42,
             extra_vars={"env": "prod"},
             limit="host1",
@@ -116,10 +116,8 @@ def test_template_name_lookup_resolves_then_launches(monkeypatch: pytest.MonkeyP
     _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
 
-    output = execute_aap_workflow(
-        AapWorkflowInput(
-            workflow_job_template_name="example-workflow", organization_name="Default"
-        ),
+    output = execute_aap_wf(
+        AapWfInput(workflow_job_template_name="example-workflow", organization_name="Default"),
         CONNECTION,
     )
     assert output.status == "completed"
@@ -132,8 +130,8 @@ def test_missing_template_is_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
         return_value=httpx.Response(200, json={"results": []})
     )
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(
-            AapWorkflowInput(workflow_job_template_name="nope", organization_name="Default"),
+        execute_aap_wf(
+            AapWfInput(workflow_job_template_name="nope", organization_name="Default"),
             CONNECTION,
         )
     assert exc_info.value.code == FailureCode.NOT_FOUND
@@ -146,8 +144,9 @@ def test_missing_template_is_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
         (401, FailureCode.AUTHENTICATION_FAILED),
         (403, FailureCode.AUTHORIZATION_FAILED),
         (404, FailureCode.NOT_FOUND),
-        (500, FailureCode.REMOTE_REJECTED),  # launch 500 is non-retryable
-        (429, FailureCode.REMOTE_REJECTED),  # sent → non-retryable per plan
+        # 500/502/503/504 are ambiguous (reconciled separately); 429 is a
+        # throttle before acceptance — the launch did not happen.
+        (429, FailureCode.REMOTE_REJECTED),
     ],
 )
 @respx.mock
@@ -157,7 +156,7 @@ def test_launch_rejection_mapping(
     _fast_polls(monkeypatch)
     _launch_route(return_value=httpx.Response(status_code, json={}))
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
     assert exc_info.value.code == expected_code
     assert exc_info.value.retryable is False
 
@@ -169,7 +168,7 @@ def test_connection_loss_before_send_is_retryable_transient(
     _fast_polls(monkeypatch)
     _launch_route(side_effect=httpx.ConnectError("refused"))
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
     assert exc_info.value.code == FailureCode.UPSTREAM_TRANSIENT
     assert exc_info.value.retryable is True
 
@@ -196,11 +195,11 @@ def test_lost_launch_response_is_outcome_unknown(monkeypatch: pytest.MonkeyPatch
     launch = _launch_route(side_effect=httpx.ReadTimeout("lost"))
     _jobs_route(return_value=httpx.Response(200, json={"results": []}))
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
     assert exc_info.value.code == FailureCode.OUTCOME_UNKNOWN
     assert exc_info.value.retryable is False
-    # Two lost responses → two lookups, but at most two launch POSTs total.
-    assert launch.call_count == executor.MAX_LAUNCH_ATTEMPTS
+    # An empty lookup is not proof the launch did not happen — exactly one POST.
+    assert launch.call_count == 1
 
 
 @respx.mock
@@ -208,9 +207,7 @@ def test_launch_body_carries_correlation_token(monkeypatch: pytest.MonkeyPatch) 
     _fast_polls(monkeypatch)
     route = _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
-    execute_aap_workflow(
-        AapWorkflowInput(workflow_job_template_id=42, extra_vars={"env": "prod"}), CONNECTION
-    )
+    execute_aap_wf(AapWfInput(workflow_job_template_id=42, extra_vars={"env": "prod"}), CONNECTION)
     import json
 
     extra_vars = json.loads(route.calls[0].request.read())["extra_vars"]
@@ -223,8 +220,8 @@ def test_launch_body_carries_correlation_token(monkeypatch: pytest.MonkeyPatch) 
 def test_reserved_extra_var_key_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     _fast_polls(monkeypatch)
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(
-            AapWorkflowInput(
+        execute_aap_wf(
+            AapWfInput(
                 workflow_job_template_id=42,
                 extra_vars={executor.LAUNCH_TOKEN_EXTRA_VAR: "spoof"},
             ),
@@ -256,7 +253,7 @@ def test_lost_launch_adopts_correlated_job(monkeypatch: pytest.MonkeyPatch) -> N
     _jobs_route(side_effect=_jobs_side_effect)
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
 
-    output = execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+    output = execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
 
     assert output.status == "completed"
     assert output.workflow_job_id == 7
@@ -283,7 +280,7 @@ def test_adoption_matches_pre_terminal_states(monkeypatch: pytest.MonkeyPatch) -
 
     _jobs_route(side_effect=_pending_job)
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
-    output = execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+    output = execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
     assert output.status == "completed"
 
 
@@ -311,7 +308,7 @@ def test_adoption_adopts_terminal_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
     _jobs_route(side_effect=_failed_job)
     _status_route(return_value=httpx.Response(200, json=_job("failed")))
 
-    output = execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+    output = execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
 
     assert output.status == "failed"
     assert output.workflow_job_id == 7
@@ -343,24 +340,83 @@ def test_adoption_of_finished_job_returns_terminal_result(
     _jobs_route(side_effect=_finished_job)
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
 
-    output = execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+    output = execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
 
     assert output.status == "completed"
     assert launch.call_count == 1
 
 
 @respx.mock
-def test_lost_launch_with_no_correlated_job_launches_once_more(
+def test_empty_reconciliation_never_relaunches(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An empty token lookup must not trigger a second launch POST.
+
+    The first POST may still be processing or the job may not be visible to
+    the list endpoint yet; a second POST could duplicate the workflow.
+    """
+    _fast_polls(monkeypatch)
+    launch = _launch_route(side_effect=httpx.ReadTimeout("lost"))
+    _jobs_route(return_value=httpx.Response(200, json={"results": []}))
+    with pytest.raises(ContainerInvocationError) as exc_info:
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
+    assert exc_info.value.code == FailureCode.OUTCOME_UNKNOWN
+    assert launch.call_count == 1  # never re-POSTed
+
+
+@pytest.mark.parametrize("status_code", [500, 502, 503, 504])
+@respx.mock
+def test_ambiguous_5xx_launch_with_no_job_is_outcome_unknown(
+    monkeypatch: pytest.MonkeyPatch, status_code: int
+) -> None:
+    """A 5xx does not prove rejection — reconcile, never report REMOTE_REJECTED."""
+    _fast_polls(monkeypatch)
+    launch = _launch_route(return_value=httpx.Response(status_code, json={}))
+    _jobs_route(return_value=httpx.Response(200, json={"results": []}))
+    with pytest.raises(ContainerInvocationError) as exc_info:
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
+    assert exc_info.value.code == FailureCode.OUTCOME_UNKNOWN
+    assert launch.call_count == 1
+
+
+@respx.mock
+def test_ambiguous_5xx_launch_adopts_correlated_job(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A 503 whose job was actually created is adopted through the token."""
     _fast_polls(monkeypatch)
-    responses = [httpx.ReadTimeout("lost"), httpx.Response(201, json={"id": 7})]
-    launch = _launch_route(side_effect=responses)
-    _jobs_route(return_value=httpx.Response(200, json={"results": []}))
+    token_holder: dict[str, str] = {}
+
+    def _launch_side_effect(request: httpx.Request) -> httpx.Response:
+        import json
+
+        token_holder["token"] = json.loads(request.read())["extra_vars"][
+            executor.LAUNCH_TOKEN_EXTRA_VAR
+        ]
+        return httpx.Response(503, json={})
+
+    launch = _launch_route(side_effect=_launch_side_effect)
+
+    def _jobs_side_effect(request: httpx.Request) -> httpx.Response:
+        return _correlated_job(token_holder.get("token", ""))
+
+    _jobs_route(side_effect=_jobs_side_effect)
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
-    output = execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+
+    output = execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
+
     assert output.status == "completed"
-    assert launch.call_count == 2  # one further launch allowed after empty lookup
+    assert output.workflow_job_id == 7
+    assert launch.call_count == 1  # adopted; no second POST
+
+
+@respx.mock
+def test_launch_429_is_still_remote_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    """429 is a throttle before acceptance — the launch did not happen."""
+    _fast_polls(monkeypatch)
+    launch = _launch_route(return_value=httpx.Response(429, json={}))
+    with pytest.raises(ContainerInvocationError) as exc_info:
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
+    assert exc_info.value.code == FailureCode.REMOTE_REJECTED
+    assert launch.call_count == 1
 
 
 @respx.mock
@@ -394,7 +450,7 @@ def test_ambiguous_reconciliation_is_outcome_unknown(
 
     _jobs_route(side_effect=_two_matches)
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
     assert exc_info.value.code == FailureCode.OUTCOME_UNKNOWN
 
 
@@ -406,7 +462,7 @@ def test_failed_reconciliation_lookup_is_outcome_unknown(
     _launch_route(side_effect=httpx.ReadTimeout("lost"))
     _jobs_route(side_effect=httpx.ConnectError("lookup lost"))
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
     assert exc_info.value.code == FailureCode.OUTCOME_UNKNOWN
 
 
@@ -416,7 +472,7 @@ def test_parent_failure_status_returns_failed_branch(monkeypatch: pytest.MonkeyP
     _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     _status_route(return_value=httpx.Response(200, json=_job("failed")))
 
-    output = execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+    output = execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
 
     assert output.status == "failed"
     assert output.workflow_job_id == 7
@@ -436,7 +492,7 @@ def test_transparent_poll_errors_retry_then_succeed(monkeypatch: pytest.MonkeyPa
             httpx.Response(200, json=_job("successful")),
         ]
     )
-    output = execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+    output = execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
     assert output.status == "completed"
 
 
@@ -448,7 +504,7 @@ def test_consecutive_poll_errors_report_outcome_unknown(
     _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     _status_route(return_value=httpx.Response(500))
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42), CONNECTION)
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
     assert exc_info.value.code == FailureCode.OUTCOME_UNKNOWN
     assert exc_info.value.retryable is False
 
@@ -459,7 +515,7 @@ def test_healthy_polls_past_deadline_is_timeout(monkeypatch: pytest.MonkeyPatch)
     _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     _status_route(return_value=httpx.Response(200, json=_job("running", finished=None)))
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(AapWorkflowInput(workflow_job_template_id=42, timeout=1), CONNECTION)
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42, timeout=1), CONNECTION)
     assert exc_info.value.code == FailureCode.TIMEOUT
 
 
@@ -481,9 +537,7 @@ def test_cancellation_requests_aap_cancel(monkeypatch: pytest.MonkeyPatch) -> No
     _status_route(side_effect=_set_cancel_after_first_poll)
 
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(
-            AapWorkflowInput(workflow_job_template_id=42), CONNECTION, cancellation
-        )
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION, cancellation)
     assert exc_info.value.code == FailureCode.CANCELLED
     assert cancel_route.called  # best-effort cancel was requested
 
@@ -503,9 +557,7 @@ def test_failed_cancel_post_still_reports_cancelled(monkeypatch: pytest.MonkeyPa
         side_effect=httpx.ConnectError("cancel lost")
     )
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(
-            AapWorkflowInput(workflow_job_template_id=42), CONNECTION, cancellation
-        )
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION, cancellation)
     assert exc_info.value.code == FailureCode.CANCELLED
 
 
@@ -513,9 +565,7 @@ def test_cancellation_before_start_skips_aap() -> None:
     cancellation = Event()
     cancellation.set()
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(
-            AapWorkflowInput(workflow_job_template_id=42), CONNECTION, cancellation
-        )
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION, cancellation)
     assert exc_info.value.code == FailureCode.CANCELLED
     assert exc_info.value.safe_message  # user-safe message present
 
@@ -523,8 +573,13 @@ def test_cancellation_before_start_skips_aap() -> None:
 @respx.mock
 def test_label_creation_and_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     _fast_polls(monkeypatch)
-    respx.get(f"{PREFIX}/organizations/").mock(
-        return_value=httpx.Response(200, json={"results": [{"id": 1}]})
+    # Template-ID-only input with labels: the organization is derived from
+    # the template's detail instead of an unfiltered organization lookup.
+    template_detail = respx.get(f"{PREFIX}/workflow_job_templates/42/").mock(
+        return_value=httpx.Response(200, json={"id": 42, "organization": 1})
+    )
+    org_lookup = respx.get(f"{PREFIX}/organizations/").mock(
+        return_value=httpx.Response(200, json={"results": [{"id": 1}, {"id": 2}]})
     )
     respx.get(f"{PREFIX}/labels/").mock(return_value=httpx.Response(200, json={"results": []}))
     create_label = respx.post(f"{PREFIX}/labels/").mock(
@@ -533,22 +588,60 @@ def test_label_creation_and_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     launch = _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
 
-    output = execute_aap_workflow(
-        AapWorkflowInput(workflow_job_template_id=42, labels=["deploy"]), CONNECTION
-    )
+    output = execute_aap_wf(AapWfInput(workflow_job_template_id=42, labels=["deploy"]), CONNECTION)
     assert output.status == "completed"
+    assert template_detail.called
+    assert not org_lookup.called  # multi-org instance no longer fails here
     assert create_label.called
     import json
 
+    label_params = dict(respx.get(f"{PREFIX}/labels/").calls[0].request.url.params)
+    assert label_params["organization"] == "1"
     assert json.loads(launch.calls[0].request.read())["labels"] == [99]
+
+
+@respx.mock
+def test_labels_with_organization_name_still_use_org_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fast_polls(monkeypatch)
+    respx.get(f"{PREFIX}/organizations/").mock(
+        return_value=httpx.Response(200, json={"results": [{"id": 1}]})
+    )
+    respx.get(f"{PREFIX}/labels/").mock(return_value=httpx.Response(200, json={"results": []}))
+    respx.post(f"{PREFIX}/labels/").mock(return_value=httpx.Response(201, json={"id": 99}))
+    _launch_route(return_value=httpx.Response(201, json={"id": 7}))
+    _status_route(return_value=httpx.Response(200, json=_job("successful")))
+
+    output = execute_aap_wf(
+        AapWfInput(workflow_job_template_id=42, organization_name="Default", labels=["deploy"]),
+        CONNECTION,
+    )
+    assert output.status == "completed"
+
+
+@respx.mock
+def test_template_detail_transient_error_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fast_polls(monkeypatch)
+    respx.get(f"{PREFIX}/workflow_job_templates/42/").mock(
+        side_effect=[
+            httpx.Response(503, json={}),
+            httpx.Response(200, json={"id": 42, "organization": 1}),
+        ]
+    )
+    respx.get(f"{PREFIX}/labels/").mock(return_value=httpx.Response(200, json={"results": []}))
+    respx.post(f"{PREFIX}/labels/").mock(return_value=httpx.Response(201, json={"id": 99}))
+    _launch_route(return_value=httpx.Response(201, json={"id": 7}))
+    _status_route(return_value=httpx.Response(200, json=_job("successful")))
+
+    output = execute_aap_wf(AapWfInput(workflow_job_template_id=42, labels=["deploy"]), CONNECTION)
+    assert output.status == "completed"
 
 
 @respx.mock
 def test_invalid_label_name_rejected_before_any_call() -> None:
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(
-            AapWorkflowInput(workflow_job_template_id=42, labels=["bad;label"]), CONNECTION
-        )
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42, labels=["bad;label"]), CONNECTION)
     assert exc_info.value.code == FailureCode.INVALID_INPUT
 
 
@@ -566,8 +659,8 @@ def test_cancellation_during_resolution_skips_launch(monkeypatch: pytest.MonkeyP
     respx.get(f"{PREFIX}/workflow_job_templates/").mock(side_effect=_cancel_during_lookup)
 
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(
-            AapWorkflowInput(workflow_job_template_name="example-workflow", organization_id=3),
+        execute_aap_wf(
+            AapWfInput(workflow_job_template_name="example-workflow", organization_id=3),
             CONNECTION,
             cancellation,
         )
@@ -589,10 +682,8 @@ def test_timeout_expiring_during_resolution_skips_launch(monkeypatch: pytest.Mon
     )
 
     with pytest.raises(ContainerInvocationError) as exc_info:
-        execute_aap_workflow(
-            AapWorkflowInput(
-                workflow_job_template_name="example-workflow", organization_id=3, timeout=1
-            ),
+        execute_aap_wf(
+            AapWfInput(workflow_job_template_name="example-workflow", organization_id=3, timeout=1),
             CONNECTION,
         )
     assert exc_info.value.code == FailureCode.TIMEOUT
@@ -609,8 +700,8 @@ def test_template_lookup_with_organization_id_only(monkeypatch: pytest.MonkeyPat
     _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
 
-    output = execute_aap_workflow(
-        AapWorkflowInput(workflow_job_template_name="example-workflow", organization_id=3),
+    output = execute_aap_wf(
+        AapWfInput(workflow_job_template_name="example-workflow", organization_id=3),
         CONNECTION,
     )
     assert output.status == "completed"
@@ -630,10 +721,8 @@ def test_template_lookup_with_organization_name_uses_name_filter(
     _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
 
-    execute_aap_workflow(
-        AapWorkflowInput(
-            workflow_job_template_name="example-workflow", organization_name="Default"
-        ),
+    execute_aap_wf(
+        AapWfInput(workflow_job_template_name="example-workflow", organization_name="Default"),
         CONNECTION,
     )
     params = dict(lookup.calls[0].request.url.params)
@@ -655,8 +744,8 @@ def test_organization_id_skips_label_organization_lookup(
     _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
 
-    output = execute_aap_workflow(
-        AapWorkflowInput(workflow_job_template_id=42, organization_id=3, labels=["deploy"]),
+    output = execute_aap_wf(
+        AapWfInput(workflow_job_template_id=42, organization_id=3, labels=["deploy"]),
         CONNECTION,
     )
     assert output.status == "completed"
@@ -678,18 +767,52 @@ def test_organization_lookup_transient_error_is_retried(monkeypatch: pytest.Monk
     _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     _status_route(return_value=httpx.Response(200, json=_job("successful")))
 
-    output = execute_aap_workflow(
-        AapWorkflowInput(workflow_job_template_id=42, labels=["deploy"]), CONNECTION
+    output = execute_aap_wf(
+        AapWfInput(workflow_job_template_id=42, organization_name="Default", labels=["deploy"]),
+        CONNECTION,
     )
     assert output.status == "completed"  # retried and succeeded, not NOT_FOUND
 
 
 def test_input_accepts_template_name_with_organization_id() -> None:
     """Name-based lookup no longer requires organization_name when an ID is given."""
-    inputs = AapWorkflowInput(workflow_job_template_name="example-workflow", organization_id=3)
+    inputs = AapWfInput(workflow_job_template_name="example-workflow", organization_id=3)
     assert inputs.organization_id == 3
 
 
 def test_input_name_without_any_organization_is_rejected() -> None:
     with pytest.raises(ValueError, match="organization_id or"):
-        AapWorkflowInput(workflow_job_template_name="example-workflow")
+        AapWfInput(workflow_job_template_name="example-workflow")
+
+
+@respx.mock
+def test_launch_completing_after_deadline_reports_outcome_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 201 that arrives after the budget expired must not silently unobserve.
+
+    The job is known, so the failure names it — AO's reconciliation path can
+    act on the id — instead of a bare TIMEOUT leaving a running workflow.
+    """
+    _fast_polls(monkeypatch)
+    # Fake clock: deadline starts at t=0 with timeout=1; the launch POST
+    # completes after the budget has expired.
+    clock = iter([0.0, 0.5, 10.0, 10.0, 10.0])
+    monkeypatch.setattr(executor, "monotonic", lambda: next(clock))
+    _launch_route(return_value=httpx.Response(201, json={"id": 7}))
+
+    with pytest.raises(ContainerInvocationError) as exc_info:
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42, timeout=1), CONNECTION)
+    assert exc_info.value.code == FailureCode.OUTCOME_UNKNOWN
+    assert "7" in str(exc_info.value.safe_message)
+
+
+def test_budget_timeout_bounds_remaining_read_timeout() -> None:
+    """A small remaining budget must shrink the per-request read timeout."""
+    deadline = executor.monotonic() + 2.0
+    timeout = executor._budget_timeout(deadline)
+    assert timeout.read is not None and timeout.read <= 2.0
+    # With plenty of budget, the client's 30-second default applies.
+    deadline = executor.monotonic() + 600.0
+    timeout = executor._budget_timeout(deadline)
+    assert timeout.read == executor.HTTP_TIMEOUT.read

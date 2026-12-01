@@ -6,17 +6,17 @@ manifest: plugin.yaml
 ## put a registry password, token, or auth-file path in this file.
 registry:
   origin: http://localhost:5000
-  artifactRepository: syntara/plugins/aap-workflow
-  workloadRepository: syntara/workloads/aap-workflow
+  artifactRepository: syntara/plugins/aap-wf
+  workloadRepository: syntara/workloads/aap-wf
   catalogRepository: syntara/catalog-index
   username: publisher
   allowInsecureLoopbackHttp: true
 
 build:
-  artifactOutput: dist/aap-workflow.oci.tar
+  artifactOutput: dist/aap-wf.oci.tar
   runtimeBindings: runtime-bindings.yaml
   workloads:
-    aap-workflow:
+    aap-wf:
       engine: podman
       context: ..
       containerfile: Containerfile

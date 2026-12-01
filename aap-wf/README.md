@@ -1,4 +1,4 @@
-# aap-workflow step
+# aap-wf step
 
 Launches and observes a workflow job template on an existing Ansible Automation
 Platform (AAP) instance from a container step. AAP owns the underlying workflow
@@ -13,8 +13,8 @@ record against the in-process step is tracked on
 [AAP-98907](https://redhat.atlassian.net/browse/AAP-98907) and summarized in
 the repository's
 [compatibility matrix](../docs/compatibility-matrix.md); also see
-[docs/aap-workflow-plan.md](../docs/aap-workflow-plan.md) and
-[docs/aap-workflow-sdk-verification.md](../docs/aap-workflow-sdk-verification.md).
+[docs/aap-wf-plan.md](../docs/aap-wf-plan.md) and
+[docs/aap-wf-sdk-verification.md](../docs/aap-wf-sdk-verification.md).
 
 ## Prerequisites
 
@@ -121,7 +121,7 @@ state; AAP owns the workflow and its children.
 From the repository root:
 
 ```bash
-make node-image NODE=aap-workflow TAG=local-test
+make node-image NODE=aap-wf TAG=local-test
 ```
 
 The base image and `.tekton` pipelines are provisional scaffolding until
