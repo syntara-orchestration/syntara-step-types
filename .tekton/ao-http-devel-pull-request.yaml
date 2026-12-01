@@ -15,13 +15,15 @@ metadata:
         x.startsWith("http-request/") ||
         x == "pyproject.toml" ||
         x == "uv.lock" ||
-        ".tekton/ao-http-request-devel-pull-request.yaml".pathChanged())
+        x == "rpms.in.yaml" ||
+        x == "rpms.lock.yaml" ||
+        ".tekton/ao-http-devel-pull-request.yaml".pathChanged())
   creationTimestamp: null
   labels:
     appstudio.openshift.io/application: ansible-automation-orchestrator-devel
-    appstudio.openshift.io/component: ao-http-request-devel
+    appstudio.openshift.io/component: ao-http-devel
     pipelines.appstudio.openshift.io/type: build
-  name: ao-http-request-devel-on-pull-request
+  name: ao-http-devel-on-pull-request
   namespace: nexus-tenant
 spec:
   params:
@@ -30,7 +32,7 @@ spec:
     - name: revision
       value: '{{revision}}'
     - name: output-image
-      value: quay.io/redhat-user-workloads/nexus-tenant/ansible-automation-platform/ao-http-request-rhel9:on-pr-{{revision}}
+      value: quay.io/redhat-user-workloads/nexus-tenant/ansible-automation-platform/ao-http-rhel9:on-pr-{{revision}}
     - name: image-expires-after
       value: 5d
     - name: dockerfile
@@ -44,7 +46,9 @@ spec:
         - linux-c4xlarge/amd64
         - linux-c4xlarge/arm64
     - name: hermetic
-      value: 'false'
+      value: 'true'
+    - name: prefetch-input
+      value: '[{"type": "pip", "path": "http-request", "requirements_files": ["requirements-konflux.txt"], "requirements_build_files": ["requirements-build.txt"]}, {"type": "rpm", "path": "."}]'
   pipelineRef:
     params:
       - name: name
@@ -57,7 +61,7 @@ spec:
         value: quay-aap-ci-viewer
     resolver: bundles
   taskRunTemplate:
-    serviceAccountName: build-pipeline-ao-http-request-devel
+    serviceAccountName: build-pipeline-ao-http-devel
   workspaces:
     - name: git-auth
       secret:

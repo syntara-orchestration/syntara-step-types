@@ -14,13 +14,15 @@ metadata:
         x.startsWith("http-request/") ||
         x == "pyproject.toml" ||
         x == "uv.lock" ||
-        ".tekton/ao-http-request-early-access-push.yaml".pathChanged())
+        x == "rpms.in.yaml" ||
+        x == "rpms.lock.yaml" ||
+        ".tekton/ao-http-early-access-push.yaml".pathChanged())
   creationTimestamp: null
   labels:
     appstudio.openshift.io/application: ansible-automation-orchestrator-early-access
-    appstudio.openshift.io/component: ao-http-request-early-access
+    appstudio.openshift.io/component: ao-http-early-access
     pipelines.appstudio.openshift.io/type: build
-  name: ao-http-request-early-access-on-push
+  name: ao-http-early-access-on-push
   namespace: nexus-tenant
 spec:
   params:
@@ -29,7 +31,7 @@ spec:
     - name: revision
       value: '{{revision}}'
     - name: output-image
-      value: quay.io/redhat-user-workloads/nexus-tenant/ansible-automation-platform/ao-http-request-rhel9:{{revision}}
+      value: quay.io/redhat-user-workloads/nexus-tenant/ansible-automation-platform/ao-http-rhel9:{{revision}}
     - name: dockerfile
       value: http-request/Containerfile
     - name: path-context
@@ -41,7 +43,9 @@ spec:
         - linux-c4xlarge/amd64
         - linux-c4xlarge/arm64
     - name: hermetic
-      value: 'false'
+      value: 'true'
+    - name: prefetch-input
+      value: '[{"type": "pip", "path": "http-request", "requirements_files": ["requirements-konflux.txt"], "requirements_build_files": ["requirements-build.txt"]}, {"type": "rpm", "path": "."}]'
   pipelineRef:
     params:
       - name: name
@@ -54,7 +58,7 @@ spec:
         value: quay-aap-ci-viewer
     resolver: bundles
   taskRunTemplate:
-    serviceAccountName: build-pipeline-ao-http-request-early-access
+    serviceAccountName: build-pipeline-ao-http-early-access
   workspaces:
     - name: git-auth
       secret:
