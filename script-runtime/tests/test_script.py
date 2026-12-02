@@ -92,7 +92,7 @@ def test_script_language_is_fixed_by_plugin() -> None:
         ScriptInput(code="printf hello", language="bash")
 
 
-@pytest.mark.parametrize("limit", [0, 1_048_577, 1_073_741_824])
+@pytest.mark.parametrize("limit", [0, 2_097_153, 1_073_741_824])
 def test_capture_limits_rejected_by_model_and_installed_manifest(limit, context):
     from pathlib import Path
     from unittest.mock import patch
@@ -116,7 +116,7 @@ def test_capture_limits_rejected_by_model_and_installed_manifest(limit, context)
     spawn.assert_not_called()
 
 
-@pytest.mark.parametrize("limit", [1, 1_048_576])
+@pytest.mark.parametrize("limit", [1, 2_097_152])
 def test_capture_boundaries_are_accepted(limit, context):
     from pathlib import Path
 
@@ -132,7 +132,7 @@ def test_capture_boundaries_are_accepted(limit, context):
     assert result.output["stdout"] == "x"
 
 
-@pytest.mark.parametrize("limit", [0, 1_048_577])
+@pytest.mark.parametrize("limit", [0, 2_097_153])
 async def test_direct_executor_cannot_bypass_capture_ceiling(limit):
     import sys
     from unittest.mock import AsyncMock, patch
@@ -159,14 +159,16 @@ async def test_output_is_truncated_at_server_capture_ceiling():
     assert "Output truncated" in result["stderr"]
 
 
-async def test_serialized_result_limit_is_still_enforced():
+async def test_serialized_result_limit_truncates_output():
     from syntara_node_script.executor import (
         MAX_CAPTURE_BYTES,
-        ScriptExecutionError,
+        MAX_SERIALIZED_RESULT_BYTES,
         run_script_async,
     )
+    from syntara_plugin.contracts import canonical_json_bytes
 
-    with pytest.raises(ScriptExecutionError, match="Script output too large"):
-        await run_script_async(
-            "python", f"print('x' * {MAX_CAPTURE_BYTES})", {}, max_output_bytes=MAX_CAPTURE_BYTES
-        )
+    result = await run_script_async(
+        "python", f"print('x' * {MAX_CAPTURE_BYTES})", {}, max_output_bytes=MAX_CAPTURE_BYTES
+    )
+    assert len(canonical_json_bytes(result)) <= MAX_SERIALIZED_RESULT_BYTES
+    assert "combined serialized result exceeded" in result["stderr"]

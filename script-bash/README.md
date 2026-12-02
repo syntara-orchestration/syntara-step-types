@@ -8,7 +8,7 @@ Runs Bash source in an isolated subprocess and captures its output.
 | --- | --- | --- | --- | --- |
 | `code` | string | Yes | — | Bash source code |
 | `environment` | object | No | `{}` | Extra environment variables |
-| `max_output_bytes` | integer | No | `276480` | Bytes captured per stream before truncation (1–1048576) |
+| `max_output_bytes` | integer | No | `276480` | Bytes captured per stream before truncation (1–2097152); combined serialized output is limited to 2000000 bytes |
 
 ## Outputs
 
