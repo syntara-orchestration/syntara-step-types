@@ -2,7 +2,7 @@
 
 import pytest
 from syntara_node_script import BashScriptStep, PythonScriptStep, ScriptInput
-from syntara_plugin.runtime import ExecutionContext, FailureCode, StepFailure
+from syntara_plugin.runtime import ErrorCode, ExecutionContext, StepFailure
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def test_nonzero_exit_raises(bash_step: BashScriptStep, context: ExecutionContex
     inputs = ScriptInput(code="exit 3")
     with pytest.raises(StepFailure) as exc_info:
         bash_step.run(inputs, context)
-    assert exc_info.value.code == FailureCode.REMOTE_REJECTED.value
+    assert exc_info.value.code == ErrorCode.BUSINESS_RULE_FAILED.value
     assert not exc_info.value.retryable
 
 
@@ -71,18 +71,46 @@ def test_bash_stderr_on_error(bash_step: BashScriptStep, context: ExecutionConte
     inputs = ScriptInput(code="echo oops >&2; exit 1")
     with pytest.raises(StepFailure) as exc_info:
         bash_step.run(inputs, context)
-    assert exc_info.value.code == FailureCode.REMOTE_REJECTED.value
+    assert exc_info.value.code == ErrorCode.BUSINESS_RULE_FAILED.value
     assert "1" in exc_info.value.error_message
 
 
-def test_python_integer_json_precision(
+@pytest.mark.parametrize(
+    ("error", "expected_code"),
+    [
+        ("timeout", ErrorCode.TIMEOUT_EXCEEDED.value),
+        ("cancelled", ErrorCode.CANCELLED.value),
+    ],
+)
+def test_timeout_and_cancel_errors_use_structured_codes(
+    python_step: PythonScriptStep,
+    context: ExecutionContext,
+    error: str,
+    expected_code: str,
+) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    from syntara_node_script.executor import ScriptCancelledError, ScriptTimeoutError
+
+    exception = ScriptTimeoutError() if error == "timeout" else ScriptCancelledError()
+    with patch("syntara_node_script.run_script_async", new_callable=AsyncMock) as run_script:
+        run_script.side_effect = exception
+        with pytest.raises(StepFailure) as exc_info:
+            python_step.run(ScriptInput(code="pass"), context)
+
+    assert exc_info.value.code == expected_code
+
+
+def test_python_integer_outside_canonical_range_stays_in_raw_stdout(
     python_step: PythonScriptStep, context: ExecutionContext
 ) -> None:
+    raw_json = '{"id":1152921504606846977,"empty":null}'
     output = python_step.run(
-        ScriptInput(code='print(\'{"id":1152921504606846977,"empty":null}\')'),
+        ScriptInput(code=f"print('{raw_json}')"),
         context,
     )
-    assert output.stdout_json == {"id": 1152921504606846977, "empty": None}
+    assert output.stdout == raw_json + "\n"
+    assert output.stdout_json is None
 
 
 def test_script_language_is_fixed_by_plugin() -> None:

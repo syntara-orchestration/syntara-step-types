@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import os
 import signal
+import sys
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -13,12 +15,14 @@ import grpc
 import yaml
 from syntara_plugin.runtime import (
     ActionStep,
+    ContainerRuntimeService,
     InstalledStepManifest,
     StepBindings,
     StepDescriptor,
-    add_container_runtime_service,
     step_registry_from_bindings,
 )
+from syntara_plugin.runtime.metadata import probe_runtime_components
+from syntara_plugin.runtime.protocol import container_pb2_grpc
 
 _TLS_CERTIFICATE = "SYNTARA_RUNTIME_GRPC_TLS_CERT"
 _TLS_KEY = "SYNTARA_RUNTIME_GRPC_TLS_KEY"
@@ -48,14 +52,27 @@ def create_bindings_for(
     return bindings
 
 
-def serve(step_identity: str, bindings: StepBindings) -> None:
+def serve(
+    step_identity: str,
+    bindings: StepBindings,
+    *,
+    additional_runtime_components: Sequence[Mapping[str, str]] = (),
+) -> None:
     logging.basicConfig(level=logging.INFO)
     registry = step_registry_from_bindings(bindings)
+    runtime_component_declarations = (
+        {"name": "python", "executable": sys.executable},
+        *additional_runtime_components,
+    )
+    runtime_components = probe_runtime_components(runtime_component_declarations)
+    service = ContainerRuntimeService(registry, runtime_components=runtime_components)
     tls_certificate = _read_tls_file(_TLS_CERTIFICATE)
     tls_key = _read_tls_file(_TLS_KEY)
     tls_client_ca = _read_tls_file(_TLS_CLIENT_CA)
     server = grpc.server(ThreadPoolExecutor(max_workers=10))
-    add_container_runtime_service(server, registry)
+    container_pb2_grpc.add_ContainerServiceServicer_to_server(  # type: ignore[no-untyped-call]
+        service, server
+    )
     credentials = grpc.ssl_server_credentials(
         [(tls_key, tls_certificate)],
         root_certificates=tls_client_ca,
@@ -71,7 +88,10 @@ def serve(step_identity: str, bindings: StepBindings) -> None:
         server.stop(5)
 
     signal.signal(signal.SIGTERM, _shutdown)
-    server.wait_for_termination()
+    try:
+        server.wait_for_termination()
+    finally:
+        service.shutdown()
 
 
 def _read_tls_file(environment_variable: str) -> bytes:

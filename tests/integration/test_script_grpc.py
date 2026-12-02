@@ -56,12 +56,14 @@ def test_python_health_check(python_script_stub: container_pb2_grpc.ContainerSer
     response = python_script_stub.Health(container_pb2.HealthRequest())
     assert response.ready
     assert _PYTHON_STEP_REVISION_ID in list(response.step_revision_ids)
+    assert {component.name for component in response.runtime_components} == {"python"}
 
 
 def test_bash_health_check(bash_script_stub: container_pb2_grpc.ContainerServiceStub) -> None:
     response = bash_script_stub.Health(container_pb2.HealthRequest())
     assert response.ready
     assert _BASH_STEP_REVISION_ID in list(response.step_revision_ids)
+    assert {component.name for component in response.runtime_components} == {"python", "bash"}
 
 
 def test_python_print(python_script_stub: container_pb2_grpc.ContainerServiceStub) -> None:
@@ -136,13 +138,67 @@ def test_script_failure_handling(
         if event.HasField("result"):
             assert event.result.status_code != 0
             error = json.loads(event.result.error_result_json)
-            assert error["code"] == "REMOTE_REJECTED"
+            assert error["code"] == "BUSINESS_RULE_FAILED"
             assert error["category"] == "business"
             assert not error["retryable"]
             return
         if event.HasField("failure"):
             pytest.fail(f"Expected an error result, got runtime failure: {event.failure.code}")
     pytest.fail("Execute stream closed without an error result")
+
+
+def test_script_timeout_uses_transport_failure_code(
+    python_script_stub: container_pb2_grpc.ContainerServiceStub,
+) -> None:
+    request = container_pb2.ExecuteRequest(
+        invocation_id="test-timeout-001",
+        step_revision_id=_PYTHON_STEP_REVISION_ID,
+        runtime_abi=_RUNTIME_ABI,
+        inputs_json=json.dumps({"code": "import time; time.sleep(30)"}).encode(),
+        runtime_context_json=b"{}",
+        timeout_seconds=1,
+    )
+    events = list(execute_events(python_script_stub, request, timeout=5))
+    failures = [event.failure for event in events if event.HasField("failure")]
+
+    assert len(failures) == 1
+    assert failures[0].code == "TIMEOUT"
+    assert failures[0].retryable
+
+
+def test_script_cancel_uses_transport_failure_code(
+    python_script_stub: container_pb2_grpc.ContainerServiceStub,
+) -> None:
+    invocation_id = "test-cancel-001"
+    request = container_pb2.ExecuteRequest(
+        invocation_id=invocation_id,
+        step_revision_id=_PYTHON_STEP_REVISION_ID,
+        runtime_abi=_RUNTIME_ABI,
+        inputs_json=json.dumps({"code": "import time; time.sleep(30)"}).encode(),
+        runtime_context_json=b"{}",
+        timeout_seconds=30,
+    )
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        execution = pool.submit(
+            lambda: list(execute_events(python_script_stub, request, timeout=35))
+        )
+        deadline = time.monotonic() + 5
+        accepted = False
+        while time.monotonic() < deadline:
+            response = python_script_stub.Cancel(
+                container_pb2.CancelRequest(invocation_id=invocation_id), timeout=1
+            )
+            if response.accepted:
+                accepted = True
+                break
+            time.sleep(0.05)
+        assert accepted, "runtime did not accept cancellation"
+        events = execution.result(timeout=5)
+
+    failures = [event.failure for event in events if event.HasField("failure")]
+    assert len(failures) == 1
+    assert failures[0].code == "CANCELLED"
+    assert not failures[0].retryable
 
 
 def _assert_admission_control_busy_and_control_rpcs(
@@ -201,7 +257,7 @@ def _assert_admission_control_busy_and_control_rpcs(
                 assert event.result.status_code != 0, "Busy request unexpectedly succeeded"
                 error = json.loads(event.result.error_result_json)
                 elapsed = time.monotonic() - busy_start
-                assert error["code"] == "UPSTREAM_TRANSIENT"
+                assert error["code"] == "RESOURCE_EXHAUSTED"
                 assert error["category"] == "dependency"
                 assert error["retryable"], "Busy rejection must be retryable"
                 assert elapsed < _CONTROL_DEADLINE, (

@@ -17,7 +17,11 @@ def create_bindings(manifest_path: Path | None = None) -> StepBindings:
 
 
 def main() -> None:
-    serve(STEP_IDENTITY, create_bindings())
+    serve(
+        STEP_IDENTITY,
+        create_bindings(),
+        additional_runtime_components=({"name": "bash", "executable": "/usr/bin/bash"},),
+    )
 
 
 if __name__ == "__main__":

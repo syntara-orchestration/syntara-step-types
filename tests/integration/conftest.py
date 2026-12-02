@@ -15,6 +15,7 @@ import grpc
 import pytest
 from syntara_plugin.runtime.protocol import container_pb2, container_pb2_grpc
 
+from tests.integration.helpers import copy_runtime_tls_material
 from tests.integration.service_types import TEST_BEARER_TOKEN, ImageServices
 from tests.support.step_type_artifacts import (
     ARTIFACTS,
@@ -313,9 +314,10 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                 runtime_client_key,
             ) = _create_runtime_mtls_material(runtime_material_directory)
             runtime_tls_directory = Path(tls_directory) / "runtime-grpc"
-            runtime_tls_directory.mkdir()
-            for path in (runtime_server_certificate, runtime_server_key, runtime_ca):
-                (runtime_tls_directory / path.name).write_bytes(path.read_bytes())
+            copy_runtime_tls_material(
+                (runtime_server_certificate, runtime_server_key, runtime_ca),
+                runtime_tls_directory,
+            )
             _command([_PODMAN, "network", "create", network])
             created_networks.append(network)
             _command(
