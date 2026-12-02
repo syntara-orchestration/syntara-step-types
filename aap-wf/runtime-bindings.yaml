@@ -15,3 +15,7 @@ spec:
           description: Container image built from this plugin's Containerfile.
           image:
             buildTarget: aap-wf
+          runtime:
+            components:
+              - name: python
+                executable: /app/.venv/bin/python3.12

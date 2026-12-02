@@ -26,6 +26,7 @@ from syntara_node_aap_wf._result import (
 )
 from syntara_plugin.runtime import (
     ContainerInvocationError,
+    ErrorCategory,
     ExecutionContext,
     FailureCode,
     StepFailure,
@@ -346,8 +347,9 @@ class TestAapWfStepRun:
             "https://aap.example.com/api/controller/v2/workflow_job_templates/42/launch/"
         ).mock(return_value=httpx.Response(401, json={}))
         with caplog.at_level(logging.DEBUG, logger="syntara_node_aap_wf"):
-            with pytest.raises(StepFailure):
+            with pytest.raises(StepFailure) as exc_info:
                 step.run(AapWfInput(workflow_job_template_id=42), context)
+        assert exc_info.value.category == ErrorCategory.AUTHENTICATION
         for record in caplog.records:
             assert token not in record.getMessage()
 

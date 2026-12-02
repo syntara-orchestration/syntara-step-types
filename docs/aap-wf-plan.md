@@ -3,6 +3,11 @@
 Epic: [AAP-98893](https://redhat.atlassian.net/browse/AAP-98893) — AAP Workflow step: container execution and Red Hat Catalog release
 Story: [AAP-98907](https://redhat.atlassian.net/browse/AAP-98907) — Implement the SDK-based AAP Workflow container
 
+> The implementation notes below record the original contracts/SDK a6 decision.
+> The current branch is upgraded to a8 and uses the shared mTLS runtime server;
+> see [the updated verification note](aap-wf-sdk-verification.md) and
+> [architecture security boundaries](aap-wf-architecture.md).
+
 ## Purpose
 
 Extract the supported AAP Workflow step behavior into a self-contained workload so AO

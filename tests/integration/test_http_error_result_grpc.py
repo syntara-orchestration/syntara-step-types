@@ -17,8 +17,8 @@ _STEP_REVISION_ID = "syntara.http-request.http-request"
 @pytest.mark.parametrize(
     ("path", "http_timeout", "expected_code", "expected_category"),
     [
-        ("timeout", 1, "TIMEOUT", "timeout"),
-        ("unavailable", 10, "UPSTREAM_TRANSIENT", "dependency"),
+        ("timeout", 1, "TIMEOUT_EXCEEDED", "timeout"),
+        ("unavailable", 10, "DEPENDENCY_FAILED", "dependency"),
     ],
 )
 def test_http_errors_are_serialized_in_result_event(
@@ -32,7 +32,7 @@ def test_http_errors_are_serialized_in_result_event(
     request = container_pb2.ExecuteRequest(
         invocation_id=f"http-error-{path}",
         step_revision_id=_STEP_REVISION_ID,
-        runtime_abi="syntara.container/v1alpha1",
+        runtime_abi="syntara.container/v1alpha2",
         inputs_json=json.dumps(
             {"url": f"{test_upstream}/{path}", "timeout_seconds": http_timeout}
         ).encode(),

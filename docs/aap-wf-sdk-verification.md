@@ -3,6 +3,10 @@
 Story: [AAP-98907](https://redhat.atlassian.net/browse/AAP-98907) ·
 Plan: [aap-wf-plan.md](aap-wf-plan.md) · Recorded: 2026-11-23
 
+> This note records the initial a6 verification. The runtime pin and transport
+> decision were superseded when the step moved to SDK/contracts a8: it now uses
+> the shared in-container mTLS server and EP-mounted per-attempt TLS material.
+
 ## 1. SDK publication status (ANSTRAT-2422)
 
 Both packages are **published on PyPI** — the publication blocker is satisfied for
@@ -114,12 +118,12 @@ Recorded answers to the story's required items:
   `context.cancellation`; Job deletion is the forced-termination fallback and is
   the launcher's responsibility, not the step's.
 
-Resolved for this step (recorded decision): mutual TLS between launcher and
-workload is an **operator-level responsibility** — the platform secures the
-loopback port-forward channel (AAP-98873/AAP-98908) — and is not implemented
-in the step container. The container entrypoint is the package's own
-`__main__`, starting the plain synchronous `ContainerService` exactly like
-the other steps in this repo.
+Current runtime (superseding the original decision below): the step entrypoint
+uses the shared `syntara-runtime-server` package. It requires the server
+certificate, private key, and client CA at the configured mounted paths, then
+starts the synchronous `ContainerService` with client authentication enabled.
+The EP mounts only those three files for the attempt; it does not mount the CA
+private key or EP client key into the workload.
 
 ## 4. OpenShift security context (candidate, pending approval)
 
@@ -129,11 +133,11 @@ No approval exists yet (plan open decision 7). Candidate, mirroring
 
 - run as nonroot user `65532:65532` (no root escalation)
 - read-only root filesystem; writable emptyDir only where the runtime needs it
-  (TLS material mounts, registration manifest is read-only at
+  (the three TLS files are read-only mounts, registration manifest is read-only at
   `/opt/syntara/registration-manifest.json`)
 - all capabilities dropped; `allowPrivilegeEscalation: false`
-- no secrets as environment variables — credentials arrive via the SDK callback
-  channel
+- no AAP credentials as environment variables — credentials arrive via the SDK
+  callback channel; TLS environment variables contain only mounted file paths
 
 This section is input to AAP-98909 (Product Security review); it is not the
 approval.
@@ -148,6 +152,6 @@ approval.
   updated when touched or in a coordinated bump).
 - [ ] Entry point and gRPC server scaffold follow §3 (cold-start,
   single-invocation, synchronous runtime).
-- [x] Entry point follows §3: the plain synchronous `ContainerService`, with
-  mutual TLS handled at the operator level (AAP-98873/AAP-98908).
+- [x] Entry point uses the shared mTLS `ContainerService`; TLS files are
+  read-only mounted and the server requires client authentication.
 - [ ] Security context approval tracked as plan open decision 7 / AAP-98909.

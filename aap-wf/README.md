@@ -26,11 +26,13 @@ the repository's
 
 ## Runtime model
 
-Cold-start, single-invocation pods running the SDK synchronous gRPC
-`ContainerService` on `0.0.0.0:50051` — the recorded selection in the SDK
-verification note, matching the other steps' entrypoint pattern. Transport
-security (mutual TLS on the loopback port-forward channel) is handled at the
-operator level, not in this container (AAP-98873/AAP-98908).
+Cold-start, single-invocation pods run the SDK synchronous gRPC
+`ContainerService` on `0.0.0.0:50051` with mutual TLS. The Execution Plane
+mounts the per-attempt server certificate, server key, and client CA read-only
+at `/run/secrets/runtime-grpc/` and sets the corresponding
+`SYNTARA_RUNTIME_GRPC_TLS_*` paths. The step does not receive the CA private key
+or the EP client key. AAP credentials continue to arrive through the SDK
+credential callback.
 
 ## Inputs
 

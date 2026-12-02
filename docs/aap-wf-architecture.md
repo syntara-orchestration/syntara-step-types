@@ -10,6 +10,10 @@ the review input for AAP-98909. It is not the approval. Sections marked
 *unresolved* must remain explicit until a linked decision is recorded; this
 document does not decide them.
 
+> This is the 2026-11-27 architecture snapshot. The current branch updates its
+> runtime to SDK/contracts a8 and in-container mTLS with EP-mounted TLS files;
+> those transport details supersede the original snapshot below.
+
 Behavioral claims in §3–§8 and §10 were verified against the implementation on
 branch `ana/aap-98907-aap-wf` (poll interval 5 s; consecutive-error cap 5;
 token-match adoption in any job state; container
@@ -61,11 +65,10 @@ SDK container ABI and the EP Job model; they govern different layers.
 2. The EP starts a cold-start OpenShift Job (one pod per invocation,
    `backoffLimit: 0`, TTL cleanup) running the step image.
 3. The container serves the SDK **synchronous gRPC `ContainerService`** over
-   loopback (port-forward). No persistent gRPC service, no execution-plane
-   agent, no replacement dispatch model. Mutual TLS between launcher and
-   workload is provided at the **operator level** — the platform secures the
-   port-forward channel — and is not implemented in the step container
-   (recorded decision, tracked with AAP-98873/AAP-98908).
+   loopback (port-forward) with required mutual TLS. The EP mounts the per-attempt
+   server certificate, server key, and client CA read-only into the workload and
+   supplies their paths through `SYNTARA_RUNTIME_GRPC_TLS_*`. The workload never
+   receives the CA private key or EP client key.
 4. One `Execute` plus its control RPCs (`Cancel`, `Health`) are served; the
    container then exits.
 5. The result returns through the EP completion path: either read directly if
@@ -280,17 +283,17 @@ Mirrors `http-request` and the SDK requirements; **pending Product Security
 approval** (plan open decision 7):
 
 - Run as nonroot user `65532:65532`; no root escalation.
-- Read-only root filesystem; writable emptyDir only where the runtime needs it
-  (in-container TLS material mounts are not used — mTLS is operator-level);
+- Read-only root filesystem; writable emptyDir only where the runtime needs it;
+  the three runtime TLS files are read-only mounts;
   registration manifest read-only at `/opt/syntara/registration-manifest.json`.
 - All capabilities dropped; `allowPrivilegeEscalation: false`.
 - No secrets as environment variables — credentials arrive only via the SDK
   callback channel (§5).
 - gRPC over loopback port-forward only: never Secrets, pod logs, `exec`, or
-  stdin. Mutual TLS between launcher and workload is provided at the operator
-  level on the port-forward channel (AAP-98873), not in the container.
+  stdin. The server requires the EP-issued client certificate and validates it
+  against the mounted client CA.
 - Image installs pinned, hashed dependencies only (`pip --require-hashes` from
-  the `uv.lock` export; SDK `syntara-plugin-contracts==0.1.0a6` from PyPI).
+  the `uv.lock` export; SDK `syntara-plugin-contracts==0.1.0a8` from PyPI).
   Base image is provisional pending AAP-98910/AAP-98911.
 
 Logging rules (implemented, test-enforced): tokens, `extra_vars`, launch
@@ -323,9 +326,9 @@ startup under the *approved* security context (approval pending).
    validation ordering, callback-only secret resolution, leak scanning — is
    acceptable, including the visible `_syntara_launch_token` extra-var.
 3. Confirm the artifact exposure and truncation behavior (§4) is acceptable.
-4. Confirm the operator-level mTLS decision (§2): the platform secures the
-   loopback port-forward channel and the step container implements no
-   in-container TLS (tracked with AAP-98873).
+4. Confirm the mTLS certificate lifecycle (§2): the EP mounts only the
+   per-attempt server certificate, server key, and client CA, and the container
+   requires client authentication with that CA.
 
 Release-blocking actions from the review are to be tracked to closure through
 this story; unresolved epic questions (operator responsibilities, image

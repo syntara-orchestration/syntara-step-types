@@ -12,6 +12,7 @@ spec:
   input:
     kind: inline
     value:
+      $schema: https://json-schema.org/draft/2020-12/schema
       type: object
       additionalProperties: false
       anyOf:
@@ -79,6 +80,7 @@ spec:
   output:
     kind: inline
     value:
+      $schema: https://json-schema.org/draft/2020-12/schema
       description: >-
         Result structure preserving the in-process adapter's discriminated
         union on status. Artifacts are truncated (largest keys dropped, listed
@@ -151,5 +153,6 @@ spec:
   error:
     kind: inline
     value:
+      $schema: https://json-schema.org/draft/2020-12/schema
       type: object
       additionalProperties: true

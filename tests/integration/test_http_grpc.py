@@ -16,7 +16,7 @@ from tests.integration.service_types import TEST_BEARER_TOKEN, ImageServices
 pytestmark = pytest.mark.integration
 
 _STEP_REVISION_ID = "syntara.http-request.http-request"
-_RUNTIME_ABI = "syntara.container/v1alpha1"
+_RUNTIME_ABI = "syntara.container/v1alpha2"
 _BEARER_CREDENTIAL = "syntara.http.bearer"
 
 
@@ -115,6 +115,7 @@ def test_health_check(http_stub: container_pb2_grpc.ContainerServiceStub) -> Non
     response = http_stub.Health(container_pb2.HealthRequest())
     assert response.ready
     assert _STEP_REVISION_ID in list(response.step_revision_ids)
+    assert {component.name for component in response.runtime_components} == {"python"}
 
 
 def test_get_request(

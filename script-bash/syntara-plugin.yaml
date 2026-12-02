@@ -22,6 +22,9 @@ build:
       containerfile: Containerfile
       tag: 0.1.0
       platform: linux/amd64
+      runtimeMetadata:
+        language: bash
+        version: 5.1.8
 
 publish:
   channel: 0.1.0

@@ -52,12 +52,13 @@ RUN /app/.venv/bin/python -m pip wheel --no-cache-dir --no-deps \
         --no-deps /tmp/wheels/*.whl \
     && rm -rf /tmp/requirements.txt /tmp/wheels
 
-FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9
+FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9 AS runtime
 
 USER 0
 WORKDIR /app
 
 COPY --from=builder /app/.venv /app/.venv
+COPY runtime-common/src/syntara_runtime_server /app/src/syntara_runtime_server
 # Conforma/Enterprise Contract requires the license in the image.
 COPY LICENSE /licenses/LICENSE
 ARG PRODUCT_VERSION="2026.8"
@@ -65,7 +66,12 @@ ARG RELEASE="1"
 ARG SOURCE_COMMIT=""
 ENV DESCRIPTION="AAP Workflow step for Red Hat Ansible Automation Orchestrator" \
     container=oci \
-    PATH="/app/.venv/bin:$PATH"
+    PATH="/app/.venv/bin:$PATH" \
+    PYTHONPATH="/app/src" \
+    SYNTARA_RUNTIME_GRPC_ADDRESS=0.0.0.0:50051 \
+    SYNTARA_RUNTIME_GRPC_TLS_CERT=/run/secrets/runtime-grpc/server.crt \
+    SYNTARA_RUNTIME_GRPC_TLS_KEY=/run/secrets/runtime-grpc/server.key \
+    SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA=/run/secrets/runtime-grpc/client-ca.crt
 LABEL com.redhat.component="ansible-automation-orchestrator-aap-wf-container" \
       name="ansible-automation-platform/ao-aap-wf-rhel9" \
       version="${PRODUCT_VERSION}" \

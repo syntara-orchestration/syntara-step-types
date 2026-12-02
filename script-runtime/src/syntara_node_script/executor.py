@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from syntara_plugin.contracts import canonical_json_bytes
+from syntara_plugin.contracts import CanonicalJsonError, canonical_json_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -434,13 +434,26 @@ def _parse_python_stdout_json(stdout: str) -> Any | None:
     if not stdout.strip():
         return None
 
-    with contextlib.suppress(json.JSONDecodeError):
-        parsed = json.loads(stdout)
-        if parsed is not None:
-            return parsed
+    parsed = _parse_canonical_json(stdout)
+    if parsed is not _UNSUPPORTED_JSON and parsed is not None:
+        return parsed
 
     lines = [line for line in stdout.strip().split("\n") if line.strip()]
     if lines:
-        with contextlib.suppress(json.JSONDecodeError):
-            return json.loads(lines[-1])
+        parsed = _parse_canonical_json(lines[-1])
+        if parsed is not _UNSUPPORTED_JSON and parsed is not None:
+            return parsed
     return None
+
+
+_UNSUPPORTED_JSON = object()
+
+
+def _parse_canonical_json(value: str) -> Any:
+    """Parse JSON only when its value has a supported canonical representation."""
+    try:
+        parsed = json.loads(value)
+        canonical_json_bytes(parsed)
+    except (CanonicalJsonError, ValueError, RecursionError):
+        return _UNSUPPORTED_JSON
+    return parsed

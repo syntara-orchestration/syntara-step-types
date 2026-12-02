@@ -11,6 +11,7 @@ spec:
   input:
     kind: inline
     value:
+      $schema: https://json-schema.org/draft/2020-12/schema
       type: object
       required: [code]
       additionalProperties: false
@@ -33,6 +34,7 @@ spec:
   output:
     kind: inline
     value:
+      $schema: https://json-schema.org/draft/2020-12/schema
       type: object
       required: [return_code, stdout, stderr]
       additionalProperties: false
@@ -47,9 +49,10 @@ spec:
           type: string
           description: Standard error captured from the Python process.
         stdout_json:
-          description: Parsed JSON from the final non-empty line of stdout, when valid and the combined output fits its result limit.
+          description: Parsed canonical-compatible JSON from the final non-empty line of stdout; null when the value is unsupported or output is truncated.
   error:
     kind: inline
     value:
+      $schema: https://json-schema.org/draft/2020-12/schema
       type: object
       additionalProperties: true

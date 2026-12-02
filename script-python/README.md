@@ -1,7 +1,9 @@
 # Python Script
 
 Runs Python source in an isolated subprocess and captures its output. The final
-non-empty stdout line is parsed as JSON when it contains valid JSON.
+non-empty stdout line is exposed as `stdout_json` when it contains valid JSON
+that can be represented by Syntara's canonical JSON format. Unsupported values
+leave `stdout_json` null while preserving the raw `stdout` text.
 
 ## Inputs
 
@@ -18,7 +20,7 @@ non-empty stdout line is parsed as JSON when it contains valid JSON.
 | `return_code` | integer | Process exit code (`0` = success) |
 | `stdout` | string | Standard output |
 | `stderr` | string | Standard error |
-| `stdout_json` | any | Parsed JSON from stdout, when valid |
+| `stdout_json` | any | Parsed canonical-compatible JSON from stdout, when valid; otherwise `null` |
 
 When the combined serialized result reaches its 2000000-byte limit, output is
 trimmed across stdout and stderr and `stdout_json` is set to `null` because the

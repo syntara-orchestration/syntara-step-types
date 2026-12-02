@@ -56,7 +56,7 @@ def test_execute_using_compiled_plugin_target(
     request = container_pb2.ExecuteRequest(
         invocation_id=f"compiled-{step}",
         step_revision_id=target["identity"],
-        runtime_abi="syntara.container/v1alpha1",
+        runtime_abi="syntara.container/v1alpha2",
         inputs_json=json.dumps(inputs).encode(),
         runtime_context_json=json.dumps({"outputSchemaDigest": output_digest}).encode(),
         timeout_seconds=10,

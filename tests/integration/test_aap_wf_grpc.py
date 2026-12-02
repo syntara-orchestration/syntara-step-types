@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 from syntara_node_aap_wf.executor import POLL_INTERVAL_SECONDS
+from syntara_plugin.runtime import CONTAINER_ABI
 from syntara_plugin.runtime.protocol import container_pb2, container_pb2_grpc
 
 from tests.integration.service_types import AAP_TEST_TOKEN, ImageServices
@@ -25,16 +26,34 @@ from tests.integration.service_types import AAP_TEST_TOKEN, ImageServices
 pytestmark = pytest.mark.integration
 
 _STEP_REVISION_ID = "syntara.aap.aap-wf"
-_RUNTIME_ABI = "syntara.container/v1alpha1"
+_RUNTIME_ABI = CONTAINER_ABI
 _CREDENTIAL = "syntara.aap.credential"
 _PREFIX = "/api/controller/v2"
 
 
 def _upstream_state(image_services: ImageServices) -> dict:
-    """Read the fake gateway's plain-HTTP debug state (no auth required)."""
-    import httpx
+    """Read the fake gateway's debug state over its private container loopback."""
+    import subprocess
 
-    return httpx.get(image_services.aap_state_url, timeout=5).json()
+    response = subprocess.run(
+        [
+            "podman",
+            "exec",
+            image_services.aap_upstream_container_name,
+            "python3.12",
+            "-c",
+            "import urllib.request; "
+            "print(urllib.request.urlopen('http://127.0.0.1:8000/state', timeout=5)"
+            ".read().decode())",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if response.returncode:
+        raise RuntimeError(f"Could not read fake AAP state: {response.stderr}")
+    return json.loads(response.stdout)
 
 
 def _execute_aap(
@@ -338,7 +357,7 @@ def test_timeout_with_known_job(
         aap_environment=aap_environment,
         timeout_seconds=15,
     )
-    assert failure.code == "TIMEOUT"
+    assert failure.code == "TIMEOUT_EXCEEDED"
     assert "9" in failure.message  # the known workflow job id is reported
 
 
