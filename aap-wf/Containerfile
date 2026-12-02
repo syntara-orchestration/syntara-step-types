@@ -23,6 +23,19 @@ RUN pip install --no-cache-dir --require-hashes --only-binary :all: \
 FROM base
 COPY --from=builder /usr/local/lib/python3.12 /usr/local/lib/python3.12
 COPY --from=builder /usr/local/bin /usr/local/bin
+# Conforma/Enterprise Contract requires the license in the image.
+COPY LICENSE /licenses/LICENSE
+ENV DESCRIPTION="Red Hat Ansible Automation Platform AAP Workflow step container"
+LABEL com.redhat.component="ao-aap-wf-container" \
+      name="ansible-automation-platform/ao-aap-wf-rhel9" \
+      version="devel" \
+      summary="${DESCRIPTION}" \
+      description="${DESCRIPTION}" \
+      io.k8s.display-name="ao-aap-wf-rhel9" \
+      io.k8s.description="${DESCRIPTION}" \
+      io.openshift.tags="automation,ansible,orchestrator,aap" \
+      maintainer="Ansible Automation Platform Productization Team" \
+      vendor="Red Hat, Inc."
 USER 65532:65532
 EXPOSE 50051
 ENTRYPOINT ["python", "-m", "syntara_node_aap_wf"]
