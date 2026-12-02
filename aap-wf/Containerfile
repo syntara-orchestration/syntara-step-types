@@ -8,21 +8,67 @@ WORKDIR /app
 # Runtime closure exported from uv.lock. Regenerate with the command in the file header.
 COPY aap-wf/requirements.txt /tmp/requirements.txt
 COPY aap-wf/build-requirements.txt /tmp/build-requirements.txt
-RUN python3.12 -m venv /app/.venv \
-    && /app/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
-        --require-hashes --only-binary :all: -r /tmp/requirements.txt
+
+# Konflux prefetches locked source distributions and build requirements
+# (hermetic builds); local image tests use public PyPI wheels when the
+# Hermeto cache is absent.
+RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
+        yum install -y gcc gcc-c++ make rust-toolset \
+            && yum clean all; \
+    fi \
+    && python3.12 -m venv /app/.venv \
+    && if [ -n "${PIP_FIND_LINKS:-}" ]; then \
+        /app/.venv/bin/python -m pip install \
+            --no-index \
+            --find-links "${PIP_FIND_LINKS}" \
+            --no-binary=:all: \
+            --require-hashes \
+            --no-deps \
+            --no-cache-dir \
+            --disable-pip-version-check \
+            --requirement /tmp/requirements.txt; \
+    else \
+        /app/.venv/bin/python -m pip install \
+            --only-binary=:all: \
+            --require-hashes \
+            --no-deps \
+            --no-cache-dir \
+            --disable-pip-version-check \
+            --requirement /tmp/requirements.txt; \
+    fi
+
 COPY aap-wf/pyproject.toml /app/pyproject.toml
 COPY aap-wf/manifest.yaml /app/manifest.yaml
 COPY aap-wf/src /app/src
-# Build tools stay out of the runtime venv. The local tree is installed with
-# --no-deps so pip cannot resolve a newer dependency than the lockfile.
-RUN /app/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
-        --require-hashes --only-binary :all: \
-        --target /tmp/build-deps -r /tmp/build-requirements.txt \
+
+# Build tools are installed to a separate prefix and stay out of the runtime
+# venv. The local tree is installed with --no-deps so pip cannot resolve a
+# newer dependency than the lockfile.
+RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
+        /app/.venv/bin/python -m pip install \
+            --no-index \
+            --find-links "${PIP_FIND_LINKS}" \
+            --no-binary=:all: \
+            --require-hashes \
+            --no-deps \
+            --no-cache-dir \
+            --disable-pip-version-check \
+            --target /tmp/build-deps \
+            --requirement /tmp/build-requirements.txt; \
+    else \
+        /app/.venv/bin/python -m pip install \
+            --only-binary=:all: \
+            --require-hashes \
+            --no-deps \
+            --no-cache-dir \
+            --disable-pip-version-check \
+            --target /tmp/build-deps \
+            --requirement /tmp/build-requirements.txt; \
+    fi \
     && PYTHONPATH=/tmp/build-deps /app/.venv/bin/python -m pip wheel --no-cache-dir --no-deps \
-        --no-build-isolation --only-binary :all: --wheel-dir /tmp/wheels . \
+        --no-build-isolation --wheel-dir /tmp/wheels . \
     && /app/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
-        --no-deps --only-binary :all: /tmp/wheels/*.whl \
+        --no-deps /tmp/wheels/*.whl \
     && rm -rf /tmp/requirements.txt /tmp/build-requirements.txt /tmp/build-deps /tmp/wheels
 
 FROM registry.access.redhat.com/ubi9/python-312-minimal:1
