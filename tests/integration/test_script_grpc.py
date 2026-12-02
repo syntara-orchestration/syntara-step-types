@@ -238,8 +238,8 @@ def _assert_admission_control_busy_and_control_rpcs(
     with concurrent.futures.ThreadPoolExecutor(max_workers=_PERMIT_COUNT) as pool:
         futures = [pool.submit(_hold_open, inv_id) for inv_id in hold_ids]
 
-        # Allow time for all 8 to be admitted and running inside the container
-        time.sleep(3)
+        # Give slower ARM64 containers time to admit and start all 8 requests.
+        time.sleep(8)
 
         # --- Excess Execute must be rejected immediately as busy ---
         busy_req = container_pb2.ExecuteRequest(
