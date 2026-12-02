@@ -13,7 +13,7 @@ COPY aap-wf/requirements-build.txt /tmp/build-requirements.txt
 # (hermetic builds); local image tests use public PyPI wheels when the
 # Hermeto cache is absent.
 RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
-        yum install -y gcc gcc-c++ make rust-toolset \
+        yum install -y gcc gcc-c++ make python3.12-devel rust-toolset \
             && yum clean all; \
     fi \
     && python3.12 -m venv /app/.venv \
