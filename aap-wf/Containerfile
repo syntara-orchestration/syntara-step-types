@@ -1,31 +1,40 @@
-# Provisional base image pending the release-route decision (AAP-98910/AAP-98911);
-# mirrors http-request so the scaffold builds today.
-FROM python:3.12-slim AS base
+# Red Hat UBI base per the Konflux allowed registries;
+# mirrors script-python's builder/venv pattern.
+FROM registry.access.redhat.com/ubi9/python-312:1 AS builder
+
+USER 0
 WORKDIR /app
 
-FROM base AS builder
 # Runtime closure exported from uv.lock. Regenerate with the command in the file header.
 COPY aap-wf/requirements.txt /tmp/requirements.txt
 COPY aap-wf/build-requirements.txt /tmp/build-requirements.txt
-RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r /tmp/requirements.txt
+RUN python3.12 -m venv /app/.venv \
+    && /app/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
+        --require-hashes --only-binary :all: -r /tmp/requirements.txt
 COPY aap-wf/pyproject.toml /app/pyproject.toml
 COPY aap-wf/manifest.yaml /app/manifest.yaml
 COPY aap-wf/src /app/src
-# Build tools stay out of the runtime prefix. The local tree is installed with
+# Build tools stay out of the runtime venv. The local tree is installed with
 # --no-deps so pip cannot resolve a newer dependency than the lockfile.
-RUN pip install --no-cache-dir --require-hashes --only-binary :all: \
+RUN /app/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
+        --require-hashes --only-binary :all: \
         --target /tmp/build-deps -r /tmp/build-requirements.txt \
-    && PYTHONPATH=/tmp/build-deps pip wheel --no-cache-dir --no-deps --no-build-isolation \
-        --only-binary :all: --wheel-dir /tmp/wheels . \
-    && pip install --no-cache-dir --no-deps --only-binary :all: /tmp/wheels/*.whl \
+    && PYTHONPATH=/tmp/build-deps /app/.venv/bin/python -m pip wheel --no-cache-dir --no-deps \
+        --no-build-isolation --only-binary :all: --wheel-dir /tmp/wheels . \
+    && /app/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
+        --no-deps --only-binary :all: /tmp/wheels/*.whl \
     && rm -rf /tmp/requirements.txt /tmp/build-requirements.txt /tmp/build-deps /tmp/wheels
 
-FROM base
-COPY --from=builder /usr/local/lib/python3.12 /usr/local/lib/python3.12
-COPY --from=builder /usr/local/bin /usr/local/bin
+FROM registry.access.redhat.com/ubi9/python-312-minimal:1
+
+USER 0
+WORKDIR /app
+
+COPY --from=builder /app/.venv /app/.venv
 # Conforma/Enterprise Contract requires the license in the image.
 COPY LICENSE /licenses/LICENSE
-ENV DESCRIPTION="Red Hat Ansible Automation Platform AAP Workflow step container"
+ENV DESCRIPTION="Red Hat Ansible Automation Platform AAP Workflow step container" \
+    PATH="/app/.venv/bin:$PATH"
 LABEL com.redhat.component="ao-aap-wf-container" \
       name="ansible-automation-platform/ao-aap-wf-rhel9" \
       version="devel" \
@@ -38,4 +47,4 @@ LABEL com.redhat.component="ao-aap-wf-container" \
       vendor="Red Hat, Inc."
 USER 65532:65532
 EXPOSE 50051
-ENTRYPOINT ["python", "-m", "syntara_node_aap_wf"]
+ENTRYPOINT ["python3.12", "-m", "syntara_node_aap_wf"]
