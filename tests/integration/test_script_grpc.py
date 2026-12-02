@@ -250,8 +250,18 @@ def _assert_admission_control_busy_and_control_rpcs(
         try:
             ready_deadline = time.monotonic() + 30
             while not all(path.is_file() for path in ready_files.values()):
-                completed = [future for future in futures if future.done()]
-                assert not completed, "A held execution ended before all scripts were ready"
+                completed = []
+                for inv_id, future in zip(hold_ids, futures, strict=True):
+                    if future.done():
+                        try:
+                            outcome = future.result()
+                        except Exception as exc:  # report worker-side errors with the id
+                            outcome = f"{type(exc).__name__}: {exc}"
+                        completed.append((inv_id, outcome))
+                assert not completed, (
+                    "A held execution ended before all scripts were ready: "
+                    f"{completed}"
+                )
                 assert time.monotonic() < ready_deadline, (
                     f"Only {sum(path.is_file() for path in ready_files.values())} of "
                     f"{_PERMIT_COUNT} scripts reached their readiness marker"
