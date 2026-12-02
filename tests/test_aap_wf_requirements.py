@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parent.parent
-_REQUIREMENTS = _REPO / "aap-wf" / "requirements.txt"
+_REQUIREMENTS = _REPO / "aap-wf" / "requirements-konflux.txt"
 
 
 def test_aap_wf_requirements_match_lock() -> None:
@@ -14,20 +14,18 @@ def test_aap_wf_requirements_match_lock() -> None:
         [
             "uv",
             "export",
+            "--frozen",
+            "--offline",
             "--package",
             "syntara-node-aap-wf",
             "--no-dev",
-            "--no-emit-project",
-            "--locked",
-            "--no-annotate",
-            "--no-header",
+            "--no-emit-workspace",
         ],
         cwd=_REPO,
         text=True,
     )
-    committed = "\n".join(
-        line
-        for line in _REQUIREMENTS.read_text(encoding="utf-8").splitlines()
-        if not line.startswith("#")
-    )
-    assert exported.strip() == committed.strip()
+
+    def _pins(text: str) -> str:
+        return "\n".join(line for line in text.splitlines() if not line.startswith("#")).strip()
+
+    assert _pins(exported) == _pins(_REQUIREMENTS.read_text(encoding="utf-8"))

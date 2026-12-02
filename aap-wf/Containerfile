@@ -1,13 +1,13 @@
 # Red Hat UBI base per the Konflux allowed registries;
 # mirrors script-python's builder/venv pattern.
-FROM registry.access.redhat.com/ubi9/python-312:1 AS builder
+FROM registry.access.redhat.com/ubi9/python-312:9.9 AS builder
 
 USER 0
 WORKDIR /app
 
 # Runtime closure exported from uv.lock. Regenerate with the command in the file header.
-COPY aap-wf/requirements.txt /tmp/requirements.txt
-COPY aap-wf/build-requirements.txt /tmp/build-requirements.txt
+COPY aap-wf/requirements-konflux.txt /tmp/requirements.txt
+COPY aap-wf/requirements-build.txt /tmp/build-requirements.txt
 
 # Konflux prefetches locked source distributions and build requirements
 # (hermetic builds); local image tests use public PyPI wheels when the
@@ -71,7 +71,7 @@ RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
         --no-deps /tmp/wheels/*.whl \
     && rm -rf /tmp/requirements.txt /tmp/build-requirements.txt /tmp/build-deps /tmp/wheels
 
-FROM registry.access.redhat.com/ubi9/python-312-minimal:1
+FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9
 
 USER 0
 WORKDIR /app
@@ -79,18 +79,27 @@ WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 # Conforma/Enterprise Contract requires the license in the image.
 COPY LICENSE /licenses/LICENSE
-ENV DESCRIPTION="Red Hat Ansible Automation Platform AAP Workflow step container" \
+ARG PRODUCT_VERSION="2026.8"
+ARG RELEASE="1"
+ARG SOURCE_COMMIT=""
+ENV DESCRIPTION="AAP Workflow step for Red Hat Ansible Automation Orchestrator" \
+    container=oci \
     PATH="/app/.venv/bin:$PATH"
-LABEL com.redhat.component="ao-aap-wf-container" \
+LABEL com.redhat.component="ansible-automation-orchestrator-aap-wf-container" \
       name="ansible-automation-platform/ao-aap-wf-rhel9" \
-      version="devel" \
+      version="${PRODUCT_VERSION}" \
+      release="${RELEASE}" \
+      cpe="cpe:/a:redhat:ansible_automation_orchestrator:${PRODUCT_VERSION}::el9" \
       summary="${DESCRIPTION}" \
-      description="${DESCRIPTION}" \
-      io.k8s.display-name="ao-aap-wf-rhel9" \
-      io.k8s.description="${DESCRIPTION}" \
       io.openshift.tags="automation,ansible,orchestrator,aap" \
+      io.k8s.display-name="Ansible Automation Orchestrator AAP Workflow" \
+      io.k8s.description="${DESCRIPTION}" \
       maintainer="Ansible Automation Platform Productization Team" \
-      vendor="Red Hat, Inc."
+      description="${DESCRIPTION}" \
+      vendor="Red Hat, Inc." \
+      vcs-ref="${SOURCE_COMMIT}" \
+      org.opencontainers.image.version="${PRODUCT_VERSION}" \
+      org.opencontainers.image.revision="${SOURCE_COMMIT}"
 USER 65532:65532
 EXPOSE 50051
 ENTRYPOINT ["python3.12", "-m", "syntara_node_aap_wf"]
