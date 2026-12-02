@@ -12,9 +12,9 @@ document does not decide them.
 
 Behavioral claims in §3–§8 and §10 were verified against the implementation on
 branch `ana/aap-98907-aap-wf` (poll interval 5 s; consecutive-error cap 5;
-pre-terminal adoption states `new`/`pending`/`waiting`/`running`; container
+token-match adoption in any job state; container
 user `65532:65532`, port 50051; hashed PyPI-pinned dependencies) and the AO
-dispatch on `feat/aap-98907-aap-wf-ep`.
+dispatch on `feat/aap-98907-aap-workflow-ep`.
 
 Companion material:
 
@@ -164,11 +164,14 @@ author's run (epic AC 4):
 - Each launch attempt owns a `uuid4` correlation token carried in the reserved
   `extra_vars` key `_syntara_launch_token`. Inputs containing that key are
   rejected (`INVALID_INPUT`).
-- If the launch response is lost, the executor looks up workflow jobs for the
-  template carrying the token in **pre-terminal states** (`new`, `pending`,
-  `waiting`, `running`) — never "any running job". One match is adopted and
-  polled; no second POST. No match allows at most one further launch, preceded
-  by the same lookup. Ambiguous or failed lookups are `OUTCOME_UNKNOWN`.
+- If the launch response is lost or ambiguous (a received 5xx), the executor
+  looks up workflow jobs for the template carrying the token in **any state**
+  — never "any running job". A match is proof of this launch and is adopted
+  and polled, terminal states included; a job that finished before the
+  reconciliation yields its terminal result. No match is visible is
+  `OUTCOME_UNKNOWN`: the job may not be listable yet and the v2 launch API
+  has no idempotency mechanism, so the executor never sends a further POST.
+  Failed lookups are also `OUTCOME_UNKNOWN`.
 - Once a job id is known, launch is never retried; all subsequent failures
   carry that id.
 - **Compatibility difference recorded for AAP-95478:** the token is visible in

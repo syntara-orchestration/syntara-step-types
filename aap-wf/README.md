@@ -41,7 +41,7 @@ container receives the resolved endpoint and credential.
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `workflow_job_template_id` | integer | one of id/name | Template ID (takes precedence over name) |
-| `workflow_job_template_name` | string | one of id/name | Template name (requires `organization_name`) |
+| `workflow_job_template_name` | string | one of id/name | Template name (requires `organization_id` or `organization_name`) |
 | `organization_id` | integer | no | Organization ID (takes precedence over name) |
 | `organization_name` | string | with name lookup | Organization name |
 | `extra_vars` | object | no | Extra variables for the workflow |
@@ -51,7 +51,7 @@ container receives the resolved endpoint and credential.
 | `skip_tags` | string | no | Tags to skip (comma-separated) |
 | `labels` | array of strings | no | AAP label names to append |
 | `inventory_id` | integer | no | Inventory override by ID |
-| `inventory_name` | string | no | Inventory override by name (requires `organization_name`) |
+| `inventory_name` | string | no | Inventory override by name (requires `organization_id` or `organization_name`) |
 | `timeout` | integer | no | Execution budget in seconds |
 
 The integration endpoint, TLS material, and credential are **not author
@@ -95,7 +95,8 @@ left fails terminally.
 | Connection never established (before launch POST) | `UPSTREAM_TRANSIENT` | yes | Bounded internal retries on pre-launch reads |
 | Launch response lost (POST may have been sent) | `OUTCOME_UNKNOWN` | no | Reconciled via the correlation token; never blindly re-POSTed |
 | Launch HTTP 401 / 403 / 404 | `AUTHENTICATION_FAILED` / `AUTHORIZATION_FAILED` / `NOT_FOUND` | no | |
-| Other launch rejection (incl. 500, and 429/502/503/504 with a received response) | `REMOTE_REJECTED` | no | A received status proves the launch did not happen |
+| Launch HTTP 429 | `REMOTE_REJECTED` | no | Throttled before acceptance — the launch did not happen |
+| Launch HTTP 500 / 502 / 503 / 504 | `OUTCOME_UNKNOWN` | no | Ambiguous: a proxy may fail after AAP created the job. Reconciled via the correlation token — the matched job is adopted, otherwise the outcome is unknown. Never treat as definitive rejection or relaunch |
 | Missing/misconfigured integration endpoint, TLS settings, or credential | `POLICY_DENIED` | no | Endpoint validated before credential access |
 | Invalid input (e.g. reserved `extra_vars` key, bad label names) | `INVALID_INPUT` | no | |
 | Deadline reached, parent still non-terminal | `TIMEOUT` | no | Carries the known workflow job id |
