@@ -15,7 +15,7 @@ the same steps when ready.
 | Layer | Owns | Does not own |
 |---|---|---|
 | **Step package (this repo)** | `plugin.yaml` / Action manifest, Pydantic models, `ActionStep.run()`, Containerfile, examples, unit/integration tests | Workflow catalog, Temporal, cluster scheduling |
-| **SDK (`syntara-plugin-sdk` / `syntara-plugin-contracts`)** | Manifest schemas (JSON Schema **2020-12**), `StandardOutputWrapper`, gRPC `syntara.container/v1alpha1`, CLI validate/run/build, harness | Product image publishing, AO expressions |
+| **SDK (`syntara-plugin-sdk` / `syntara-plugin-contracts`)** | Manifest schemas (JSON Schema **2020-12**), `StandardOutputWrapper`, runtime ABI `syntara.container/v1alpha2` (protobuf service path `v1alpha1`), CLI validate/run/build, harness | Product image publishing, AO expressions |
 | **Execution Plane** | `work.execute`, Health→Execute fence, result persist, cancel, `work.execute.completed` callback | Plugin discovery, step I/O schema validation, `${node.field}` evaluation |
 | **Automation Orchestrator** | Node `parameterSchema` / `resultSchema`, expression namespaces, image map, enable flags, `WorkExecute` submit, callback→Temporal, credential resolve policy | In-image step implementation |
 
@@ -89,7 +89,8 @@ Requirements:
    identity, see [`runtime.md`](runtime.md)). The static identity
    (`namespace.plugin.step`) is not that revision.
 7. Pin `syntara-plugin-contracts` to the same reviewed version as EP
-   (joint pin: **`0.1.0a6`**)
+   (the AO Task Agent milestone currently uses **`0.1.0a8`**; already-published
+   image digests retain their build-time SDK until rebuilt)
 
 Copy an existing plugin (`script-python` or `http-request`) rather than
 scaffolding from scratch unless the SDK `syntara-plugin init` path matches

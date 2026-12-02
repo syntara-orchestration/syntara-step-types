@@ -1,0 +1,32 @@
+FROM python:3.12-slim AS base
+WORKDIR /app
+
+FROM base AS builder
+COPY --from=ghcr.io/astral-sh/uv:0.5.31 /uv /uvx /bin/
+COPY pyproject.toml uv.lock /app/
+COPY script-runtime/pyproject.toml /app/script-runtime/pyproject.toml
+COPY http-request/pyproject.toml /app/http-request/pyproject.toml
+COPY ao-task-agent/pyproject.toml /app/ao-task-agent/pyproject.toml
+RUN uv export --frozen --no-dev --package syntara-node-ao-task-agent \
+    --no-emit-workspace \
+    --output-file /app/requirements.txt \
+    && uv venv --python python3.12 /app/.venv \
+    && uv pip install --python /app/.venv/bin/python --only-binary :all: \
+      --require-hashes -r /app/requirements.txt
+
+FROM base
+WORKDIR /app
+COPY --from=builder /app/.venv /app/.venv
+COPY ao-task-agent/manifest.yaml /app/manifest.yaml
+COPY ao-task-agent/src /app/src
+COPY ao-task-agent/runtime.json /etc/syntara/runtime.json
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONPATH="/app/src" \
+    SYNTARA_RUNTIME_CONFIG=/etc/syntara/runtime.json \
+    SYNTARA_RUNTIME_GRPC_ADDRESS=0.0.0.0:50051 \
+    SYNTARA_RUNTIME_GRPC_TLS_CERT=/run/secrets/server.crt \
+    SYNTARA_RUNTIME_GRPC_TLS_KEY=/run/secrets/server.key \
+    SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA=/run/secrets/client-ca.crt
+USER 65532:65532
+EXPOSE 50051
+ENTRYPOINT ["python", "-m", "syntara_plugin.runtime.server"]

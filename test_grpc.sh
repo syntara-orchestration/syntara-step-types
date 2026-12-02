@@ -42,7 +42,7 @@ grpcurl -plaintext \
     \"start\": {
       \"invocation_id\": \"grpc-test-1\",
       \"step_revision_id\": \"syntara.script-python.script-python\",
-      \"runtime_abi\": \"syntara.container/v1alpha1\",
+      \"runtime_abi\": \"syntara.container/v1alpha2\",
       \"inputs_json\": \"$INPUTS\",
       \"runtime_context_json\": \"$RUNTIME_CTX\",
       \"timeout_seconds\": 60
@@ -64,7 +64,7 @@ grpcurl -plaintext \
     \"start\": {
       \"invocation_id\": \"grpc-test-2\",
       \"step_revision_id\": \"syntara.script-bash.script-bash\",
-      \"runtime_abi\": \"syntara.container/v1alpha1\",
+      \"runtime_abi\": \"syntara.container/v1alpha2\",
       \"inputs_json\": \"$INPUTS\",
       \"runtime_context_json\": \"$RUNTIME_CTX\",
       \"timeout_seconds\": 60
@@ -86,7 +86,7 @@ grpcurl -plaintext \
     \"start\": {
       \"invocation_id\": \"grpc-test-3\",
       \"step_revision_id\": \"syntara.script-python.script-python\",
-      \"runtime_abi\": \"syntara.container/v1alpha1\",
+      \"runtime_abi\": \"syntara.container/v1alpha2\",
       \"inputs_json\": \"$INPUTS\",
       \"runtime_context_json\": \"$RUNTIME_CTX\",
       \"timeout_seconds\": 60
