@@ -46,6 +46,7 @@ COPY LICENSE /licenses/LICENSE
 COPY --from=builder /app/.venv /app/.venv
 COPY script-bash/manifest.yaml /app/manifest.yaml
 COPY script-runtime/src /app/src
+COPY runtime-common/src/syntara_runtime_server /app/src/syntara_runtime_server
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONPATH="/app/src" \

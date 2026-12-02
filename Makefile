@@ -1,6 +1,6 @@
 NODES := http-request script-python script-bash
 SDK_PLUGINS := http-request script-python script-bash
-PYTHON_PACKAGES := http-request script-runtime
+PYTHON_PACKAGES := http-request script-runtime runtime-common
 CONTAINER_ENGINE ?= podman
 REGISTRY ?= localhost
 TAG ?= dev

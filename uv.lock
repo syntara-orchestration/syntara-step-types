@@ -6,6 +6,7 @@ requires-python = ">=3.12, <3.15"
 members = [
     "syntara-node-http-request",
     "syntara-node-script-runtime",
+    "syntara-runtime-server",
     "syntara-step-types",
 ]
 
@@ -823,6 +824,7 @@ dependencies = [
     { name = "httpx" },
     { name = "pyyaml" },
     { name = "syntara-plugin-contracts" },
+    { name = "syntara-runtime-server" },
 ]
 
 [package.metadata]
@@ -830,6 +832,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "syntara-plugin-contracts", specifier = ">=0.1.0a8" },
+    { name = "syntara-runtime-server", editable = "runtime-common" },
 ]
 
 [[package]]
@@ -839,12 +842,14 @@ source = { editable = "script-runtime" }
 dependencies = [
     { name = "pyyaml" },
     { name = "syntara-plugin-contracts" },
+    { name = "syntara-runtime-server" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "syntara-plugin-contracts", specifier = ">=0.1.0a8" },
+    { name = "syntara-runtime-server", editable = "runtime-common" },
 ]
 
 [[package]]
@@ -877,6 +882,17 @@ sdist = { url = "https://files.pythonhosted.org/packages/eb/d8/852d290f18f29d74f
 wheels = [
     { url = "https://files.pythonhosted.org/packages/fe/9d/880a2464056b280cf75af3905b608f4d29da9bda6f77eaf52c2e84341673/syntara_plugin_sdk-0.1.0a8-py3-none-any.whl", hash = "sha256:972f1cc48d5d12dd8dbd513f0331bc1c92980d0d0b64be9ccbf727036bfa3ee1", size = 196229, upload-time = "2026-12-01T20:18:01.421Z" },
 ]
+
+[[package]]
+name = "syntara-runtime-server"
+version = "0.1.0"
+source = { editable = "runtime-common" }
+dependencies = [
+    { name = "syntara-plugin-contracts" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "syntara-plugin-contracts", specifier = ">=0.1.0a8" }]
 
 [[package]]
 name = "syntara-step-types"

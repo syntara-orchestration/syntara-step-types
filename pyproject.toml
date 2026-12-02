@@ -21,7 +21,10 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["script-runtime", "http-request"]
+members = ["runtime-common", "script-runtime", "http-request"]
+
+[tool.uv.sources]
+syntara-runtime-server = { workspace = true }
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
