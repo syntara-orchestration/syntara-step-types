@@ -30,7 +30,7 @@ def _assert_business_output(result: dict) -> None:
 
 _PYTHON_STEP_REVISION_ID = "syntara.script-python.script-python"
 _BASH_STEP_REVISION_ID = "syntara.script-bash.script-bash"
-_RUNTIME_ABI = "syntara.container/v1alpha1"
+_RUNTIME_ABI = "syntara.container/v1alpha2"
 
 
 def _execute(

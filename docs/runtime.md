@@ -1,8 +1,10 @@
 # Runtime and gRPC contract
 
-Step containers implement the `syntara.container.v1alpha1` ABI defined in the
-`syntara-plugin-contracts` package (`ContainerService` proto). Each container exposes
-a gRPC server on port 50051 and can serve multiple concurrent invocations.
+Step containers implement the `ContainerService` proto from
+`syntara-plugin-contracts` and expose a gRPC server on port 50051. The Python
+and Bash script images use runtime ABI `syntara.container/v1alpha2`; the HTTP
+Request image still uses `syntara.container/v1alpha1`. Each server can serve
+multiple concurrent invocations.
 
 | RPC | Behaviour |
 | --- | --- |
@@ -46,9 +48,19 @@ the SDK server path.
 
 ## Connections and TLS
 
-The default listener is `0.0.0.0:50051`. For development, connect directly or via
-`kubectl port-forward`. Production deployments should use mutual TLS; configure via
-the Execution Plane's deployment manifests.
+The script Python and Bash images listen on `0.0.0.0:50051` and require mutual
+TLS. The Execution Plane mounts the per-attempt workload certificate, private
+key, and client CA under `/run/secrets/runtime-grpc/`, then supplies their paths
+through `SYNTARA_RUNTIME_GRPC_TLS_CERT`, `SYNTARA_RUNTIME_GRPC_TLS_KEY`, and
+`SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA`. The listener refuses to start if any file
+is missing and requires clients to present a certificate signed by that CA.
+This mTLS setup currently applies to the Python and Bash script images; the
+HTTP Request image still uses the older plaintext listener.
+
+When running a script image outside the Execution Plane, mount equivalent TLS
+files at those paths and connect with a client certificate signed by the
+configured client CA. The plain `podman run -p 50051:50051 ...` command alone is
+not sufficient to start either script image.
 
 ## Failure results
 
@@ -67,13 +79,9 @@ as a `Result` with a nonzero `status_code` and structured `error_result_json`. T
 
 ## Building and running locally
 
-```bash
-# Build workload images through the SDK (from repo root).
-make node-images CONTAINER_ENGINE=podman TAG=local-test
-
-# Run a Python script step container
-podman run --rm -p 50051:50051 localhost/syntara-node-script-python:local-test
-```
-
-Inspect health or send an invocation using any gRPC client pointed at `localhost:50051`
-with the `syntara-plugin-contracts` proto (`container.proto`).
+Build workload images through the SDK with
+`make node-images CONTAINER_ENGINE=podman TAG=local-test`. A standalone Python or
+Bash image must also be given the server cert, server key, and client CA at
+`/run/secrets/runtime-grpc/`; connect with a gRPC client certificate trusted by
+that CA and the `syntara-plugin-contracts` proto (`container.proto`). In the
+Execution Plane, the per-attempt Secret provides these files automatically.

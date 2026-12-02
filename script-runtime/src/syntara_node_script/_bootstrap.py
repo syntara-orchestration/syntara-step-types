@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import signal
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -18,6 +19,12 @@ from syntara_plugin.runtime import (
     add_container_runtime_service,
     step_registry_from_bindings,
 )
+
+_TLS_CERTIFICATE = "SYNTARA_RUNTIME_GRPC_TLS_CERT"
+_TLS_KEY = "SYNTARA_RUNTIME_GRPC_TLS_KEY"
+_TLS_CLIENT_CA = "SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA"
+_GRPC_ADDRESS = "SYNTARA_RUNTIME_GRPC_ADDRESS"
+_DEFAULT_GRPC_ADDRESS = "0.0.0.0:50051"
 
 
 def create_bindings_for(
@@ -44,14 +51,37 @@ def create_bindings_for(
 def serve(step_identity: str, bindings: StepBindings) -> None:
     logging.basicConfig(level=logging.INFO)
     registry = step_registry_from_bindings(bindings)
+    tls_certificate = _read_tls_file(_TLS_CERTIFICATE)
+    tls_key = _read_tls_file(_TLS_KEY)
+    tls_client_ca = _read_tls_file(_TLS_CLIENT_CA)
     server = grpc.server(ThreadPoolExecutor(max_workers=10))
     add_container_runtime_service(server, registry)
-    server.add_insecure_port("0.0.0.0:50051")
+    credentials = grpc.ssl_server_credentials(
+        [(tls_key, tls_certificate)],
+        root_certificates=tls_client_ca,
+        require_client_auth=True,
+    )
+    address = os.environ.get(_GRPC_ADDRESS, _DEFAULT_GRPC_ADDRESS).strip()
+    if server.add_secure_port(address, credentials) == 0:
+        raise RuntimeError("Could not bind the script step gRPC listener")
     server.start()
-    logging.info("Script step server started on 0.0.0.0:50051 (identity=%s)", step_identity)
+    logging.info("Script step SDK gRPC server started on %s (identity=%s)", address, step_identity)
 
     def _shutdown(sig: int, frame: object) -> None:
         server.stop(5)
 
     signal.signal(signal.SIGTERM, _shutdown)
     server.wait_for_termination()
+
+
+def _read_tls_file(environment_variable: str) -> bytes:
+    """Read one required, EP-mounted gRPC TLS file without exposing its contents."""
+    configured_path = os.environ.get(environment_variable, "").strip()
+    if not configured_path:
+        raise RuntimeError(f"{environment_variable} must name a mounted TLS file")
+    try:
+        return Path(configured_path).read_bytes()
+    except OSError as error:
+        raise RuntimeError(
+            f"Could not read the mounted TLS file in {environment_variable}"
+        ) from error

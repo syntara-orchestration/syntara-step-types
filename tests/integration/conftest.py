@@ -156,10 +156,111 @@ def _create_test_tls_certificate(directory: Path) -> tuple[Path, Path]:
     return certificate, private_key
 
 
+def _create_runtime_mtls_material(directory: Path) -> tuple[Path, Path, Path, Path, Path]:
+    """Create short-lived server and client certificates for script image tests."""
+    ca_certificate = directory / "client-ca.crt"
+    ca_key = directory / "runtime-ca.key"
+    server_certificate = directory / "server.crt"
+    server_key = directory / "server.key"
+    client_certificate = directory / "client.crt"
+    client_key = directory / "client.key"
+
+    commands = [
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            str(ca_key),
+            "-out",
+            str(ca_certificate),
+            "-days",
+            "2",
+            "-subj",
+            "/CN=syntara-runtime-test-ca",
+            "-addext",
+            "basicConstraints=critical,CA:TRUE",
+        ],
+    ]
+    for identity, key, certificate, extensions in (
+        (
+            "localhost",
+            server_key,
+            server_certificate,
+            "subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n",
+        ),
+        (
+            "syntara-runtime-test-client",
+            client_key,
+            client_certificate,
+            "extendedKeyUsage=clientAuth\n",
+        ),
+    ):
+        request = directory / f"{identity}.csr"
+        extension_file = directory / f"{identity}.ext"
+        extension_file.write_text(f"[extensions]\n{extensions}", encoding="utf-8")
+        commands.extend(
+            [
+                [
+                    "openssl",
+                    "req",
+                    "-new",
+                    "-newkey",
+                    "rsa:2048",
+                    "-nodes",
+                    "-keyout",
+                    str(key),
+                    "-out",
+                    str(request),
+                    "-subj",
+                    f"/CN={identity}",
+                ],
+                [
+                    "openssl",
+                    "x509",
+                    "-req",
+                    "-in",
+                    str(request),
+                    "-CA",
+                    str(ca_certificate),
+                    "-CAkey",
+                    str(ca_key),
+                    "-CAcreateserial",
+                    "-out",
+                    str(certificate),
+                    "-days",
+                    "2",
+                    "-extfile",
+                    str(extension_file),
+                    "-extensions",
+                    "extensions",
+                ],
+            ]
+        )
+
+    for command in commands:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
+        if result.returncode:
+            raise RuntimeError(f"Could not create script runtime mTLS material: {result.stderr}")
+    # The script containers run as UID 65532 and need to read the projected key.
+    for private_key in (server_key, client_key):
+        private_key.chmod(0o644)
+    return ca_certificate, server_certificate, server_key, client_certificate, client_key
+
+
 def _wait_ready(
-    name: str, port: int, timeout: float = 40
+    name: str,
+    port: int,
+    timeout: float = 40,
+    channel_credentials: grpc.ChannelCredentials | None = None,
 ) -> tuple[grpc.Channel, container_pb2_grpc.ContainerServiceStub]:
-    channel = grpc.insecure_channel(f"127.0.0.1:{port}")
+    if channel_credentials is None:
+        channel = grpc.insecure_channel(f"127.0.0.1:{port}")
+    else:
+        channel = grpc.secure_channel(f"127.0.0.1:{port}", channel_credentials)
     stub = container_pb2_grpc.ContainerServiceStub(channel)
     deadline = time.monotonic() + timeout
     last_error = "gRPC Health has not responded"
@@ -202,6 +303,19 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
         }
         try:
             certificate, private_key = _create_test_tls_certificate(Path(tls_directory))
+            runtime_material_directory = Path(tls_directory) / "runtime-material"
+            runtime_material_directory.mkdir()
+            (
+                runtime_ca,
+                runtime_server_certificate,
+                runtime_server_key,
+                runtime_client_certificate,
+                runtime_client_key,
+            ) = _create_runtime_mtls_material(runtime_material_directory)
+            runtime_tls_directory = Path(tls_directory) / "runtime-grpc"
+            runtime_tls_directory.mkdir()
+            for path in (runtime_server_certificate, runtime_server_key, runtime_ca):
+                (runtime_tls_directory / path.name).write_bytes(path.read_bytes())
             _command([_PODMAN, "network", "create", network])
             created_networks.append(network)
             _command(
@@ -264,6 +378,25 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                     "--publish",
                     "127.0.0.1::50051",
                 ]
+                client_credentials: grpc.ChannelCredentials | None = None
+                if plugin in {"script-python", "script-bash"}:
+                    command.extend(
+                        [
+                            "--volume",
+                            f"{runtime_tls_directory}:/run/secrets/runtime-grpc:ro",
+                            "--env",
+                            "SYNTARA_RUNTIME_GRPC_TLS_CERT=/run/secrets/runtime-grpc/server.crt",
+                            "--env",
+                            "SYNTARA_RUNTIME_GRPC_TLS_KEY=/run/secrets/runtime-grpc/server.key",
+                            "--env",
+                            "SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA=/run/secrets/runtime-grpc/client-ca.crt",
+                        ]
+                    )
+                    client_credentials = grpc.ssl_channel_credentials(
+                        root_certificates=runtime_ca.read_bytes(),
+                        private_key=runtime_client_key.read_bytes(),
+                        certificate_chain=runtime_client_certificate.read_bytes(),
+                    )
                 if plugin == "http-request":
                     command.extend(["--add-host", f"upstream.example:{_UPSTREAM_IP}"])
                 command.append(images[plugin])
@@ -295,7 +428,9 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                         ]
                     )
                 port = _published_port(name, 50051)
-                channel, stubs[plugin] = _wait_ready(name, port)
+                channel, stubs[plugin] = _wait_ready(
+                    name, port, channel_credentials=client_credentials
+                )
                 channels.append(channel)
 
             yield ImageServices(
