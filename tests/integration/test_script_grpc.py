@@ -259,8 +259,7 @@ def _assert_admission_control_busy_and_control_rpcs(
                             outcome = f"{type(exc).__name__}: {exc}"
                         completed.append((inv_id, outcome))
                 assert not completed, (
-                    "A held execution ended before all scripts were ready: "
-                    f"{completed}"
+                    f"A held execution ended before all scripts were ready: {completed}"
                 )
                 assert time.monotonic() < ready_deadline, (
                     f"Only {sum(path.is_file() for path in ready_files.values())} of "
