@@ -1,0 +1,74 @@
+---
+# Thin stub: the step-types-e2e bundle pipeline, at its real home.
+#
+# This PR's syntara-step-types head is what gets built and dispatched (the
+# pipeline source repo provides the step images under test: git-url /
+# pipeline-github-pr-revision / pipeline-github-pr-number feed deploy-ao's
+# step-types-* params, and aap-dev's ensure-step-types-from-src builds
+# ao-python-rhel9 / ao-bash-rhel9 from that checkout). AO, the Execution
+# Plane, and the operator come from the pipeline defaults (ao-revision
+# feat/ANSTRAT-1803, ep-revision devel, ao-operator-revision
+# feat/ANSTRAT-1803) until those land on devel.
+#
+# Replaces the inline PipelineRun this branch carried before the bundle
+# existed (aap-konflux-pipelines#5165 onboarded and published it; the
+# interim copy lived in syntara-execution-plane#162).
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  annotations:
+    build.appstudio.openshift.io/repo: '{{source_url}}?rev={{revision}}'
+    build.appstudio.redhat.com/commit_sha: '{{revision}}'
+    build.appstudio.redhat.com/pull_request_number: '{{pull_request_number}}'
+    build.appstudio.redhat.com/target_branch: '{{target_branch}}'
+    pipelinesascode.tekton.dev/cancel-in-progress: 'true'
+    pipelinesascode.tekton.dev/max-keep-runs: '2'
+    pipelinesascode.tekton.dev/on-cel-expression: >-
+      event == "pull_request" && target_branch == "devel"
+      && (".tekton/step-types-e2e-devel-pull-request.yaml".pathChanged()
+      || files.all.exists(x, x.startsWith("script-"))
+      || files.all.exists(x, x.startsWith("tests/"))
+      || files.all.exists(x, x.startsWith("tools/")))
+  creationTimestamp: null
+  labels:
+    appstudio.openshift.io/application: ansible-automation-orchestrator-devel
+    appstudio.openshift.io/component: ao-python-devel
+    pipelines.appstudio.openshift.io/type: test
+  name: step-types-e2e-devel-pull-request
+  namespace: nexus-tenant
+spec:
+  timeouts:
+    pipeline: 6h
+    tasks: 5h
+    finally: 1h
+  params:
+    - name: git-url
+      value: '{{source_url}}'
+    - name: pipeline-github-org
+      value: '{{repo_owner}}'
+    - name: pipeline-github-repo
+      value: '{{repo_name}}'
+    - name: pipeline-github-pr-revision
+      value: '{{revision}}'
+    - name: pipeline-github-pr-number
+      value: '{{pull_request_number}}'
+    # The bundle's default for ao-operator-git-url is an empty string, which
+    # kills the operator clone with `fatal: repository '' does not exist`;
+    # set it (and the revision, for self-documentation) like the EP stub does.
+    - name: ao-operator-git-url
+      value: https://github.com/automation-nexus/automation-orchestrator-operator.git
+    - name: ao-operator-revision
+      value: feat/ANSTRAT-1803
+  pipelineRef:
+    resolver: bundles
+    params:
+      - name: name
+        value: step-types-e2e
+      - name: bundle
+        value: quay.io/aap-ci/tekton-catalog/pipeline/test/step-types-e2e:0.1@sha256:18b0e246a2282b73efbab6a6f4292af91acddd7af5a5d5431f16feb1acdbf2eb
+      - name: kind
+        value: pipeline
+      - name: secret
+        value: quay-aap-ci-viewer
+  taskRunTemplate:
+    serviceAccountName: konflux-integration-runner
