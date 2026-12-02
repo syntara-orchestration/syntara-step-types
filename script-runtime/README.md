@@ -8,3 +8,7 @@ Nonzero subprocess exits remain deliberate SDK failures. Their structured
 `error_result_json` includes `return_code`, `stdout`, and `stderr` so callers can
 show the captured output alongside the failure. Rebuild both workload images
 to pick up this behavior.
+
+This uses the existing structured-error support in the repository-pinned SDK;
+no SDK release is required. Consumers must carry the extra error fields through
+their own error mapping before users can see them.
