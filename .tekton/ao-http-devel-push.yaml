@@ -37,7 +37,10 @@ spec:
     - name: path-context
       value: .
     - name: build-args
-      value: []
+      value:
+        - PRODUCT_VERSION=2026.8
+        - RELEASE=1
+        - SOURCE_COMMIT={{revision}}
     - name: build-platforms
       value:
         - linux-c4xlarge/amd64

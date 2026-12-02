@@ -35,6 +35,10 @@ RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
 
 FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9 AS runtime
 
+ARG PRODUCT_VERSION="2026.8"
+ARG RELEASE="1"
+ARG SOURCE_COMMIT=""
+
 USER 0
 WORKDIR /app
 
@@ -49,3 +53,22 @@ ENV PATH="/app/.venv/bin:$PATH" \
 EXPOSE 50051
 USER 65532:65532
 ENTRYPOINT ["python3.12", "-m", "syntara_node_script.python"]
+
+ENV DESCRIPTION="Python script execution for Red Hat Ansible Automation Orchestrator" \
+    container=oci
+
+LABEL com.redhat.component="ansible-automation-orchestrator-python-container" \
+      name="ansible-automation-platform/ao-python-rhel9" \
+      version="${PRODUCT_VERSION}" \
+      release="${RELEASE}" \
+      cpe="cpe:/a:redhat:ansible_automation_orchestrator:${PRODUCT_VERSION}::el9" \
+      summary="${DESCRIPTION}" \
+      io.openshift.tags="automation,ansible,orchestrator,script,python" \
+      io.k8s.display-name="Ansible Automation Orchestrator Python Script" \
+      io.k8s.description="${DESCRIPTION}" \
+      maintainer="Ansible Automation Platform Productization Team" \
+      description="${DESCRIPTION}" \
+      vendor="Red Hat, Inc." \
+      vcs-ref="${SOURCE_COMMIT}" \
+      org.opencontainers.image.version="${PRODUCT_VERSION}" \
+      org.opencontainers.image.revision="${SOURCE_COMMIT}"
