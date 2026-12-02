@@ -25,7 +25,7 @@ lint:
 format:
 	$(UV) run --frozen ruff format .
 
-.PHONY: sync-script-runtime-build-requirements
+.PHONY: sync-aap-wf-build-requirements sync-script-runtime-build-requirements
 sync-script-runtime-build-requirements:
 	uvx --python 3.12 --from pybuild-deps==$(PYBUILD_DEPS_VERSION) pybuild-deps compile \
 		--generate-hashes -o script-runtime/requirements-build.txt \
@@ -152,6 +152,12 @@ push-node-images:
 push-node-image:
 	@case " $(NODES) " in *" $(NODE) "*) ;; *) echo 'Unknown NODE: $(NODE)'; exit 2;; esac
 	$(CONTAINER_ENGINE) push $(REGISTRY)/syntara-node-$(NODE):$(TAG)
+
+.PHONY: sync-aap-wf-build-requirements
+sync-aap-wf-build-requirements:
+	uvx --python 3.12 --from pybuild-deps==$(PYBUILD_DEPS_VERSION) pybuild-deps compile \
+		--generate-hashes -o aap-wf/requirements-build.txt \
+		aap-wf/requirements-konflux.txt
 
 .PHONY: sync-http-build-requirements
 sync-http-build-requirements:

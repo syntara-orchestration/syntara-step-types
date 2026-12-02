@@ -6,8 +6,9 @@ USER 0
 WORKDIR /app
 
 # Runtime closure exported from uv.lock. Regenerate with the command in the file header.
+# requirements-build.txt is not installed here: hermeto caches it so pip's
+# build isolation can resolve the sdists' build backends offline.
 COPY aap-wf/requirements-konflux.txt /tmp/requirements.txt
-COPY aap-wf/requirements-build.txt /tmp/build-requirements.txt
 
 # Konflux prefetches locked source distributions and build requirements
 # (hermetic builds); local image tests use public PyPI wheels when the
@@ -41,35 +42,15 @@ COPY aap-wf/pyproject.toml /app/pyproject.toml
 COPY aap-wf/manifest.yaml /app/manifest.yaml
 COPY aap-wf/src /app/src
 
-# Build tools are installed to a separate prefix and stay out of the runtime
-# venv. The local tree is installed with --no-deps so pip cannot resolve a
-# newer dependency than the lockfile.
-RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
-        /app/.venv/bin/python -m pip install \
-            --no-index \
-            --find-links "${PIP_FIND_LINKS}" \
-            --no-binary=:all: \
-            --require-hashes \
-            --no-deps \
-            --no-cache-dir \
-            --disable-pip-version-check \
-            --target /tmp/build-deps \
-            --requirement /tmp/build-requirements.txt; \
-    else \
-        /app/.venv/bin/python -m pip install \
-            --only-binary=:all: \
-            --require-hashes \
-            --no-deps \
-            --no-cache-dir \
-            --disable-pip-version-check \
-            --target /tmp/build-deps \
-            --requirement /tmp/build-requirements.txt; \
-    fi \
-    && PYTHONPATH=/tmp/build-deps /app/.venv/bin/python -m pip wheel --no-cache-dir --no-deps \
-        --no-build-isolation --wheel-dir /tmp/wheels . \
+# Build the package wheel with pip build isolation (the hatchling backend
+# resolves from the hermeto cache in hermetic builds, from PyPI locally),
+# then install it into the runtime venv with --no-deps so pip cannot resolve
+# a newer dependency than the lockfile.
+RUN /app/.venv/bin/python -m pip wheel --no-cache-dir --no-deps \
+        --wheel-dir /tmp/wheels . \
     && /app/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
         --no-deps /tmp/wheels/*.whl \
-    && rm -rf /tmp/requirements.txt /tmp/build-requirements.txt /tmp/build-deps /tmp/wheels
+    && rm -rf /tmp/requirements.txt /tmp/wheels
 
 FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9
 

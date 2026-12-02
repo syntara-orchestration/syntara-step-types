@@ -1,3 +1,0 @@
-# Image build backend. Matches the SDK's pinned hatchling release.
-hatchling==1.32.4
-
