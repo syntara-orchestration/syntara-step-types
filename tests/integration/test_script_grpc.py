@@ -5,12 +5,14 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import time
+from pathlib import Path
 
 import grpc
 import pytest
 from syntara_plugin.runtime.protocol import container_pb2, container_pb2_grpc
 
 from tests.integration.helpers import execute_events, execute_output
+from tests.integration.service_types import ImageServices
 
 pytestmark = pytest.mark.integration
 
@@ -207,16 +209,24 @@ def _assert_admission_control_busy_and_control_rpcs(
     step_revision_id: str,
     script_code: str,
     invocation_prefix: str,
+    readiness_directory: Path,
 ) -> None:
     """Verify a plugin container enforces its limit and keeps control RPCs available."""
-    _HOLD_SECONDS = 30
+    _HOLD_SECONDS = 60
     _PERMIT_COUNT = 8
     _CONTROL_DEADLINE = 0.5  # seconds — Control RPCs must respond within this
 
     hold_ids = [f"{invocation_prefix}-admission-hold-{i:03d}" for i in range(_PERMIT_COUNT)]
-    inputs = json.dumps({"code": script_code}).encode()
+    ready_files = {inv_id: readiness_directory / f"{inv_id}.ready" for inv_id in hold_ids}
 
     def _hold_open(inv_id: str) -> str:
+        ready_path = f"/tmp/runtime-test/{inv_id}.ready"
+        inputs = json.dumps(
+            {
+                "code": script_code,
+                "environment": {"ADMISSION_READY_FILE": ready_path},
+            }
+        ).encode()
         req = container_pb2.ExecuteRequest(
             invocation_id=inv_id,
             step_revision_id=step_revision_id,
@@ -237,87 +247,99 @@ def _assert_admission_control_busy_and_control_rpcs(
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=_PERMIT_COUNT) as pool:
         futures = [pool.submit(_hold_open, inv_id) for inv_id in hold_ids]
-
-        # Give slower ARM64 containers time to admit and start all 8 requests.
-        time.sleep(8)
-
-        # --- Excess Execute must be rejected immediately as busy ---
-        busy_req = container_pb2.ExecuteRequest(
-            invocation_id=f"{invocation_prefix}-admission-excess-001",
-            step_revision_id=step_revision_id,
-            runtime_abi=_RUNTIME_ABI,
-            inputs_json=inputs,
-            runtime_context_json=b"{}",
-            timeout_seconds=30,
-        )
-        busy_start = time.monotonic()
-        busy_seen = False
-        for event in execute_events(stub, busy_req, timeout=30):
-            if event.HasField("result"):
-                assert event.result.status_code != 0, "Busy request unexpectedly succeeded"
-                error = json.loads(event.result.error_result_json)
-                elapsed = time.monotonic() - busy_start
-                assert error["code"] == "RESOURCE_EXHAUSTED"
-                assert error["category"] == "dependency"
-                assert error["retryable"], "Busy rejection must be retryable"
-                assert elapsed < _CONTROL_DEADLINE, (
-                    f"Busy rejection took {elapsed:.3f}s — dispatch thread was blocked"
+        try:
+            ready_deadline = time.monotonic() + 30
+            while not all(path.is_file() for path in ready_files.values()):
+                completed = [future for future in futures if future.done()]
+                assert not completed, "A held execution ended before all scripts were ready"
+                assert time.monotonic() < ready_deadline, (
+                    f"Only {sum(path.is_file() for path in ready_files.values())} of "
+                    f"{_PERMIT_COUNT} scripts reached their readiness marker"
                 )
-                busy_seen = True
-                break
-        assert busy_seen, "Excess Execute did not return an error result"
+                time.sleep(0.05)
 
-        # --- Health must respond promptly under full load ---
-        health_start = time.monotonic()
-        health = stub.Health(container_pb2.HealthRequest(), timeout=_CONTROL_DEADLINE)
-        health_elapsed = time.monotonic() - health_start
-        assert health.ready, "Health returned not-ready under load"
-        assert health_elapsed < _CONTROL_DEADLINE, (
-            f"Health took {health_elapsed:.3f}s under full load — dispatch thread was blocked"
-        )
+            # Each marker is written by its script subprocess after the handler
+            # acquired an execution permit, so the overflow request is deterministic.
+            busy_inputs = json.dumps({"code": script_code}).encode()
+            busy_req = container_pb2.ExecuteRequest(
+                invocation_id=f"{invocation_prefix}-admission-excess-001",
+                step_revision_id=step_revision_id,
+                runtime_abi=_RUNTIME_ABI,
+                inputs_json=busy_inputs,
+                runtime_context_json=b"{}",
+                timeout_seconds=5,
+            )
+            busy_start = time.monotonic()
+            busy_seen = False
+            for event in execute_events(stub, busy_req, timeout=5):
+                if event.HasField("result"):
+                    assert event.result.status_code != 0, "Busy request unexpectedly succeeded"
+                    error = json.loads(event.result.error_result_json)
+                    elapsed = time.monotonic() - busy_start
+                    assert error["code"] == "RESOURCE_EXHAUSTED"
+                    assert error["category"] == "dependency"
+                    assert error["retryable"], "Busy rejection must be retryable"
+                    assert elapsed < _CONTROL_DEADLINE, (
+                        f"Busy rejection took {elapsed:.3f}s — dispatch thread was blocked"
+                    )
+                    busy_seen = True
+                    break
+            assert busy_seen, "Excess Execute did not return an error result"
 
-        # --- Cancel must be accepted promptly for an in-flight invocation ---
-        cancel_start = time.monotonic()
-        stub.Cancel(
-            container_pb2.CancelRequest(invocation_id=hold_ids[0]),
-            timeout=_CONTROL_DEADLINE,
-        )
-        cancel_elapsed = time.monotonic() - cancel_start
-        assert cancel_elapsed < _CONTROL_DEADLINE, (
-            f"Cancel took {cancel_elapsed:.3f}s — dispatch thread was blocked"
-        )
+            # --- Health must respond promptly under full load ---
+            health_start = time.monotonic()
+            health = stub.Health(container_pb2.HealthRequest(), timeout=_CONTROL_DEADLINE)
+            health_elapsed = time.monotonic() - health_start
+            assert health.ready, "Health returned not-ready under load"
+            assert health_elapsed < _CONTROL_DEADLINE, (
+                f"Health took {health_elapsed:.3f}s under full load — dispatch thread was blocked"
+            )
 
-        # Clean up remaining in-flight invocations
-        for inv_id in hold_ids[1:]:
-            try:
-                stub.Cancel(
-                    container_pb2.CancelRequest(invocation_id=inv_id),
-                    timeout=1.0,
-                )
-            except grpc.RpcError:
-                pass
-
-        # Wait for all threads to finish
-        concurrent.futures.wait(futures, timeout=10)
+            # --- Cancel must be accepted promptly for an in-flight invocation ---
+            cancel_start = time.monotonic()
+            stub.Cancel(
+                container_pb2.CancelRequest(invocation_id=hold_ids[0]),
+                timeout=_CONTROL_DEADLINE,
+            )
+            cancel_elapsed = time.monotonic() - cancel_start
+            assert cancel_elapsed < _CONTROL_DEADLINE, (
+                f"Cancel took {cancel_elapsed:.3f}s — dispatch thread was blocked"
+            )
+        finally:
+            for inv_id in hold_ids:
+                try:
+                    stub.Cancel(
+                        container_pb2.CancelRequest(invocation_id=inv_id),
+                        timeout=1.0,
+                    )
+                except grpc.RpcError:
+                    pass
+            concurrent.futures.wait(futures, timeout=10)
 
 
 def test_python_admission_control_busy_and_control_rpcs(
     python_script_stub: container_pb2_grpc.ContainerServiceStub,
+    image_services: ImageServices,
 ) -> None:
     _assert_admission_control_busy_and_control_rpcs(
         python_script_stub,
         step_revision_id=_PYTHON_STEP_REVISION_ID,
-        script_code="import time; time.sleep(30)",
+        script_code=(
+            "import os, time; open(os.environ['ADMISSION_READY_FILE'], 'w').close(); time.sleep(60)"
+        ),
         invocation_prefix="python",
+        readiness_directory=image_services.runtime_state_directory,
     )
 
 
 def test_bash_admission_control_busy_and_control_rpcs(
     bash_script_stub: container_pb2_grpc.ContainerServiceStub,
+    image_services: ImageServices,
 ) -> None:
     _assert_admission_control_busy_and_control_rpcs(
         bash_script_stub,
         step_revision_id=_BASH_STEP_REVISION_ID,
-        script_code="sleep 30",
+        script_code=': > "$ADMISSION_READY_FILE"; sleep 60',
         invocation_prefix="bash",
+        readiness_directory=image_services.runtime_state_directory,
     )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from syntara_plugin.runtime.protocol import container_pb2_grpc
 
@@ -16,3 +17,4 @@ class ImageServices:
     bash: container_pb2_grpc.ContainerServiceStub
     upstream_url: str
     https_upstream_url: str
+    runtime_state_directory: Path

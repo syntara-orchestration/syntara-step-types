@@ -294,12 +294,15 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
     with (
         ExitStack() as loaded_images,
         tempfile.TemporaryDirectory(prefix="syntara-http-tls-") as tls_directory,
+        tempfile.TemporaryDirectory(prefix="syntara-runtime-state-") as runtime_state_directory,
     ):
         images = {
             plugin: loaded_images.enter_context(load_workload_image(plugin, inventory))
             for plugin in PLUGINS
         }
         try:
+            runtime_state_path = Path(runtime_state_directory)
+            runtime_state_path.chmod(0o777)
             certificate, private_key = _create_test_tls_certificate(Path(tls_directory))
             runtime_material_directory = Path(tls_directory) / "runtime-material"
             runtime_material_directory.mkdir()
@@ -390,6 +393,13 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                         "SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA=/run/secrets/runtime-grpc/client-ca.crt",
                     ]
                 )
+                if plugin in {"script-python", "script-bash"}:
+                    command.extend(
+                        [
+                            "--volume",
+                            f"{runtime_state_path}:/tmp/runtime-test:rw",
+                        ]
+                    )
                 client_credentials = grpc.ssl_channel_credentials(
                     root_certificates=runtime_ca.read_bytes(),
                     private_key=runtime_client_key.read_bytes(),
@@ -437,6 +447,7 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                 bash=stubs["script-bash"],
                 upstream_url=_UPSTREAM_URL,
                 https_upstream_url="https://upstream.example:8443",
+                runtime_state_directory=runtime_state_path,
             )
         except BaseException as error:
             diagnostic_dir = _save_diagnostics(
