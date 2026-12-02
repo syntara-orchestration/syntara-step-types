@@ -5,7 +5,7 @@
 > `syntara-sdk-script` / `migration-test` are **not** sufficient acceptance.
 >
 > This proof was recorded with contracts `0.1.0a4`; the AO Task Agent milestone
-> uses contracts `0.1.0a7`, which this historical run does not validate.
+> uses contracts `0.1.0a8`, which this historical run does not validate.
 
 Companion docs: [`compatibility-matrix.md`](compatibility-matrix.md),
 [`migration-pathway.md`](migration-pathway.md).

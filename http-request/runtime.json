@@ -1,5 +1,5 @@
 {
-  "abi": "syntara.container/v1alpha1",
+  "abi": "syntara.container/v1alpha2",
   "adapter": {
     "bindingsFactory": "syntara_node_http_request.__main__:create_bindings"
   }

@@ -94,7 +94,7 @@ async def call_script_step(
     request = container_pb2.ExecuteRequest(
         invocation_id="test-script-001",
         step_revision_id=step_revision_id,
-        runtime_abi="syntara.container/v1alpha1",
+        runtime_abi="syntara.container/v1alpha2",
         inputs_json=inputs_json,
         runtime_context_json=runtime_context_json,
         timeout_seconds=timeout,
@@ -198,7 +198,7 @@ async def call_http_step(
     request = container_pb2.ExecuteRequest(
         invocation_id="test-http-001",
         step_revision_id="syntara.http-request.http-request",
-        runtime_abi="syntara.container/v1alpha1",
+        runtime_abi="syntara.container/v1alpha2",
         inputs_json=inputs_json,
         runtime_context_json=runtime_context_json,
         timeout_seconds=timeout,

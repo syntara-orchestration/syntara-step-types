@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from syntara_plugin.runtime import CONTAINER_ABI
 from syntara_plugin.runtime.protocol import container_pb2, container_pb2_grpc
 
 from tests.integration.helpers import execute_events, resolved_step_revision_id
@@ -30,7 +31,7 @@ def test_http_errors_are_serialized_in_result_event(
     request = container_pb2.ExecuteRequest(
         invocation_id=f"http-error-{path}",
         step_revision_id=resolved_step_revision_id(http_stub),
-        runtime_abi="syntara.container/v1alpha1",
+        runtime_abi=CONTAINER_ABI,
         inputs_json=json.dumps(
             {"url": f"{test_upstream}/{path}", "timeout_seconds": http_timeout}
         ).encode(),

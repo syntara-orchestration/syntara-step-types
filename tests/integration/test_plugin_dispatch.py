@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from syntara_plugin.contracts import canonical_json_digest
+from syntara_plugin.runtime import CONTAINER_ABI
 from syntara_plugin.runtime.protocol import container_pb2
 from syntara_plugin.sdk import BuildRequest, compile_workspace
 
@@ -56,7 +57,7 @@ def test_execute_using_compiled_plugin_target(
     request = container_pb2.ExecuteRequest(
         invocation_id=f"compiled-{step}",
         step_revision_id=target["step_revision_id"],
-        runtime_abi="syntara.container/v1alpha1",
+        runtime_abi=CONTAINER_ABI,
         inputs_json=json.dumps(inputs).encode(),
         runtime_context_json=json.dumps({"outputSchemaDigest": output_digest}).encode(),
         timeout_seconds=10,

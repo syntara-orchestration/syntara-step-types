@@ -8,6 +8,7 @@ import time
 
 import grpc
 import pytest
+from syntara_plugin.runtime import CONTAINER_ABI
 from syntara_plugin.runtime.protocol import container_pb2, container_pb2_grpc
 
 from tests.integration.helpers import execute_events, execute_output, resolved_step_revision_id
@@ -28,7 +29,7 @@ def _assert_business_output(result: dict) -> None:
         assert key not in result, f"wrapper key {key!r} leaked into business output"
 
 
-_RUNTIME_ABI = "syntara.container/v1alpha1"
+_RUNTIME_ABI = CONTAINER_ABI
 
 
 def _execute(

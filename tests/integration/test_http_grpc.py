@@ -8,6 +8,7 @@ from queue import Queue
 from urllib.parse import urlsplit
 
 import pytest
+from syntara_plugin.runtime import CONTAINER_ABI
 from syntara_plugin.runtime.protocol import container_pb2, container_pb2_grpc
 
 from tests.integration.helpers import execute_events, execute_output, resolved_step_revision_id
@@ -15,7 +16,7 @@ from tests.integration.service_types import TEST_BEARER_TOKEN, ImageServices
 
 pytestmark = pytest.mark.integration
 
-_RUNTIME_ABI = "syntara.container/v1alpha1"
+_RUNTIME_ABI = CONTAINER_ABI
 _BEARER_CREDENTIAL = "syntara.http.bearer"
 
 

@@ -1,8 +1,9 @@
 # Runtime and gRPC contract
 
-Step containers implement the `syntara.container.v1alpha1` ABI defined in the
-`syntara-plugin-contracts` package (`ContainerService` proto). Each container exposes
-a gRPC server on port 50051 and can serve multiple concurrent invocations.
+Step containers implement the `syntara.container/v1alpha2` runtime ABI defined
+in the `syntara-plugin-contracts` package. Its protobuf service path remains
+`syntara.container.v1alpha1.ContainerService`. Each container exposes a gRPC
+server on port 50051 and can serve multiple concurrent invocations.
 
 | RPC | Behaviour |
 | --- | --- |

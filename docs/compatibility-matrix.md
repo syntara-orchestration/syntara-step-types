@@ -257,7 +257,7 @@ connect directly to databases, model providers, or MCP servers.
 1. **Breaking change:** renaming/removing a frozen output field requires an approved alias period; saved `${node.field}` strings are not schema-versioned at save time.  
 2. **Thin projection:** expression namespaces expose business fields and the interim AO `status` / `error` envelope. Do not expose `statusCode`, `statusMessage`, or `errorResult` from `StandardOutputWrapper` as template fields.  
 3. **Health and Execute (target state):** the workload must advertise the exact compiled revision AO submits. The static step identity is not that revision, and `*` is not an Execute match. `script.v1` is not a compiled revision. Until the images serve the resolved-revision path, Health and Execute accept the static identity (see [`runtime.md`](runtime.md)).  
-4. **Contracts pin:** EP worker and step images rebuilt from this branch use reviewed `syntara-plugin-contracts` version `0.1.0a7`; already-published image digests retain their build-time SDK until rebuilt.
+4. **Contracts pin:** EP worker and step images rebuilt from this branch use reviewed `syntara-plugin-contracts` version `0.1.0a8`; already-published image digests retain their build-time SDK until rebuilt.
 5. **No silent fallback:** after an ambiguous EP submit, do not fall back to in-process execution (current AO isolation rule).  
 6. **EP `output_config`:** key selection only until AO evaluates template expressions; AO remains source of truth for `${…}` expansion.
 
