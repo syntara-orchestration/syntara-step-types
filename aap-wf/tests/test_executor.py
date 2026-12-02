@@ -811,7 +811,8 @@ def test_budget_timeout_bounds_remaining_read_timeout() -> None:
     """A small remaining budget must shrink the per-request read timeout."""
     deadline = executor.monotonic() + 2.0
     timeout = executor._budget_timeout(deadline)
-    assert timeout.read is not None and timeout.read <= 2.0
+    assert timeout.read is not None
+    assert timeout.read <= 2.0
     # With plenty of budget, the client's 30-second default applies.
     deadline = executor.monotonic() + 600.0
     timeout = executor._budget_timeout(deadline)
