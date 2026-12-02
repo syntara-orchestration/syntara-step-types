@@ -32,7 +32,7 @@ def test_http_errors_are_serialized_in_result_event(
     request = container_pb2.ExecuteRequest(
         invocation_id=f"http-error-{path}",
         step_revision_id=_STEP_REVISION_ID,
-        runtime_abi="syntara.container/v1alpha1",
+        runtime_abi="syntara.container/v1alpha2",
         inputs_json=json.dumps(
             {"url": f"{test_upstream}/{path}", "timeout_seconds": http_timeout}
         ).encode(),

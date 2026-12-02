@@ -245,8 +245,8 @@ def _create_runtime_mtls_material(directory: Path) -> tuple[Path, Path, Path, Pa
     for command in commands:
         result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
         if result.returncode:
-            raise RuntimeError(f"Could not create script runtime mTLS material: {result.stderr}")
-    # The script containers run as UID 65532 and need to read the projected key.
+            raise RuntimeError(f"Could not create step runtime mTLS material: {result.stderr}")
+    # Step containers run as UID 65532 and need to read the projected key.
     for private_key in (server_key, client_key):
         private_key.chmod(0o644)
     return ca_certificate, server_certificate, server_key, client_certificate, client_key
@@ -255,13 +255,10 @@ def _create_runtime_mtls_material(directory: Path) -> tuple[Path, Path, Path, Pa
 def _wait_ready(
     name: str,
     port: int,
+    channel_credentials: grpc.ChannelCredentials,
     timeout: float = 40,
-    channel_credentials: grpc.ChannelCredentials | None = None,
 ) -> tuple[grpc.Channel, container_pb2_grpc.ContainerServiceStub]:
-    if channel_credentials is None:
-        channel = grpc.insecure_channel(f"127.0.0.1:{port}")
-    else:
-        channel = grpc.secure_channel(f"127.0.0.1:{port}", channel_credentials)
+    channel = grpc.secure_channel(f"127.0.0.1:{port}", channel_credentials)
     stub = container_pb2_grpc.ContainerServiceStub(channel)
     deadline = time.monotonic() + timeout
     last_error = "gRPC Health has not responded"
@@ -381,24 +378,23 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                     "127.0.0.1::50051",
                 ]
                 client_credentials: grpc.ChannelCredentials | None = None
-                if plugin in {"script-python", "script-bash"}:
-                    command.extend(
-                        [
-                            "--volume",
-                            f"{runtime_tls_directory}:/run/secrets/runtime-grpc:ro",
-                            "--env",
-                            "SYNTARA_RUNTIME_GRPC_TLS_CERT=/run/secrets/runtime-grpc/server.crt",
-                            "--env",
-                            "SYNTARA_RUNTIME_GRPC_TLS_KEY=/run/secrets/runtime-grpc/server.key",
-                            "--env",
-                            "SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA=/run/secrets/runtime-grpc/client-ca.crt",
-                        ]
-                    )
-                    client_credentials = grpc.ssl_channel_credentials(
-                        root_certificates=runtime_ca.read_bytes(),
-                        private_key=runtime_client_key.read_bytes(),
-                        certificate_chain=runtime_client_certificate.read_bytes(),
-                    )
+                command.extend(
+                    [
+                        "--volume",
+                        f"{runtime_tls_directory}:/run/secrets/runtime-grpc:ro",
+                        "--env",
+                        "SYNTARA_RUNTIME_GRPC_TLS_CERT=/run/secrets/runtime-grpc/server.crt",
+                        "--env",
+                        "SYNTARA_RUNTIME_GRPC_TLS_KEY=/run/secrets/runtime-grpc/server.key",
+                        "--env",
+                        "SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA=/run/secrets/runtime-grpc/client-ca.crt",
+                    ]
+                )
+                client_credentials = grpc.ssl_channel_credentials(
+                    root_certificates=runtime_ca.read_bytes(),
+                    private_key=runtime_client_key.read_bytes(),
+                    certificate_chain=runtime_client_certificate.read_bytes(),
+                )
                 if plugin == "http-request":
                     command.extend(["--add-host", f"upstream.example:{_UPSTREAM_IP}"])
                 command.append(images[plugin])

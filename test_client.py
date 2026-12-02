@@ -9,8 +9,9 @@ Usage:
     python test_client.py script --tls-ca .runtime-grpc/client-ca.crt \
         --tls-cert .runtime-grpc/client.crt --tls-key .runtime-grpc/client.key
 
-    # Test HTTP request step
-    python test_client.py http
+    # Test the HTTP request step with the same runtime mTLS client credentials
+    python test_client.py http --tls-ca .runtime-grpc/client-ca.crt \
+        --tls-cert .runtime-grpc/client.crt --tls-key .runtime-grpc/client.key
 
 """
 
@@ -26,7 +27,7 @@ import grpc
 async def call_health_check(
     host: str,
     port: int,
-    tls_credentials: grpc.ChannelCredentials | None = None,
+    tls_credentials: grpc.ChannelCredentials,
 ) -> dict[str, Any]:
     """Call the Health RPC to check if container is ready.
 
@@ -41,11 +42,7 @@ async def call_health_check(
     from syntara_plugin.runtime.protocol import container_pb2, container_pb2_grpc
 
     target = f"{host}:{port}"
-    channel = (
-        grpc.aio.secure_channel(target, tls_credentials)
-        if tls_credentials is not None
-        else grpc.aio.insecure_channel(target)
-    )
+    channel = grpc.aio.secure_channel(target, tls_credentials)
     stub = container_pb2_grpc.ContainerServiceStub(channel)
 
     try:
@@ -174,6 +171,8 @@ async def call_http_step(
     query_params: dict[str, str] | None = None,
     body: Any = None,
     timeout: int = 30,
+    *,
+    tls_credentials: grpc.ChannelCredentials,
 ) -> dict[str, Any]:
     """Call the HTTP request step container.
 
@@ -209,13 +208,13 @@ async def call_http_step(
     request = container_pb2.ExecuteRequest(
         invocation_id="test-http-001",
         step_revision_id="syntara.http-request.http-request",
-        runtime_abi="syntara.container/v1alpha1",
+        runtime_abi="syntara.container/v1alpha2",
         inputs_json=inputs_json,
         runtime_context_json=runtime_context_json,
         timeout_seconds=timeout,
     )
 
-    channel = grpc.aio.insecure_channel(f"{host}:{port}")
+    channel = grpc.aio.secure_channel(f"{host}:{port}", tls_credentials)
     stub = container_pb2_grpc.ContainerServiceStub(channel)
 
     try:
@@ -311,13 +310,13 @@ async def test_script_examples(tls_credentials: grpc.ChannelCredentials) -> None
     )
 
 
-async def test_http_examples():
+async def test_http_examples(tls_credentials: grpc.ChannelCredentials) -> None:
     """Run example HTTP request executions."""
     print("\nTesting HTTP Request Step Container")
     print("-" * 50)
 
     # Health check (HTTP container is on port 50052)
-    await call_health_check("localhost", 50052)
+    await call_health_check("localhost", 50052, tls_credentials)
 
     # Example 1: Simple GET request
     print("\n\n--- Example 1: Simple GET Request ---")
@@ -326,6 +325,7 @@ async def test_http_examples():
         port=50052,
         url="https://httpbin.org/get",
         method="GET",
+        tls_credentials=tls_credentials,
     )
 
     # Example 2: GET with query params
@@ -336,6 +336,7 @@ async def test_http_examples():
         url="https://httpbin.org/get",
         method="GET",
         query_params={"key1": "value1", "key2": "value2"},
+        tls_credentials=tls_credentials,
     )
 
     # Example 3: POST with JSON body
@@ -347,6 +348,7 @@ async def test_http_examples():
         method="POST",
         headers={"Content-Type": "application/json"},
         body={"message": "Hello from container!", "timestamp": "2024-01-01"},
+        tls_credentials=tls_credentials,
     )
 
 
@@ -354,24 +356,23 @@ async def main() -> None:
     """Main entry point."""
     parser = argparse.ArgumentParser(description="Call a local Syntara step container.")
     parser.add_argument("step_type", choices=("script", "http"))
-    parser.add_argument("--tls-ca", type=Path, help="CA certificate for script runtime mTLS")
-    parser.add_argument("--tls-cert", type=Path, help="Client certificate for script runtime mTLS")
-    parser.add_argument("--tls-key", type=Path, help="Client private key for script runtime mTLS")
+    parser.add_argument("--tls-ca", type=Path, help="CA certificate for runtime mTLS")
+    parser.add_argument("--tls-cert", type=Path, help="Client certificate for runtime mTLS")
+    parser.add_argument("--tls-key", type=Path, help="Client private key for runtime mTLS")
     args = parser.parse_args()
 
+    if args.tls_ca is None or args.tls_cert is None or args.tls_key is None:
+        parser.error("all modes require --tls-ca, --tls-cert, and --tls-key")
+    tls_credentials = grpc.ssl_channel_credentials(
+        root_certificates=args.tls_ca.read_bytes(),
+        certificate_chain=args.tls_cert.read_bytes(),
+        private_key=args.tls_key.read_bytes(),
+    )
+
     if args.step_type == "script":
-        if args.tls_ca is None or args.tls_cert is None or args.tls_key is None:
-            parser.error("script mode requires --tls-ca, --tls-cert, and --tls-key")
-        tls_credentials = grpc.ssl_channel_credentials(
-            root_certificates=args.tls_ca.read_bytes(),
-            certificate_chain=args.tls_cert.read_bytes(),
-            private_key=args.tls_key.read_bytes(),
-        )
         await test_script_examples(tls_credentials)
     else:
-        if any(path is not None for path in (args.tls_ca, args.tls_cert, args.tls_key)):
-            parser.error("--tls-* options are only used in script mode")
-        await test_http_examples()
+        await test_http_examples(tls_credentials)
 
 
 if __name__ == "__main__":
