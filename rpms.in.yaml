@@ -5,6 +5,7 @@ packages:
   - gcc
   - gcc-c++
   - make
+  - python3.12-devel
   - rust-toolset
 
 contentOrigin:
@@ -25,6 +26,7 @@ arches:
 installWeakDeps: false
 
 context:
-  containerfile:
-    file: script-python/Containerfile
-    stageName: builder
+  # Resolve against a plain UBI base, not the Python builder image: the
+  # Konflux downstream-override base may not preinstall the toolchain or
+  # Python headers, so the lock must carry them itself.
+  image: registry.access.redhat.com/ubi9/ubi:9.9
