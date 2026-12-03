@@ -100,6 +100,7 @@ def _execute_tool_calls(
     context: ExecutionContext,
     response: dict[str, Any],
     turn_index: int,
+    max_model_calls: int,
     model_started_at: float,
     messages: list[dict[str, Any]],
     tools_used: list[str],
@@ -111,6 +112,10 @@ def _execute_tool_calls(
         raise RuntimeError("AO returned an invalid model response.")
     if not tool_calls:
         return False
+    if turn_index >= max_model_calls:
+        raise RuntimeError(
+            "Agent model call limit was reached before tool results could be processed."
+        )
     if len(tools_used) + len(tool_calls) > _MAX_TOTAL_TOOL_CALLS:
         raise RuntimeError("Agent tool call limit was reached.")
 
@@ -149,7 +154,7 @@ def _extract_structured_output(
     if response_schema is None:
         raise RuntimeError("Structured extraction requires a response schema.")
     if turn_index >= inputs.max_model_calls:
-        raise RuntimeError("Agent model call limit was reached before structured extraction.")
+        return content, {"fallback_strategy_used": "none"}, previous_response_metadata, turn_index
     extraction_messages = [
         {
             "role": "system",
@@ -305,6 +310,7 @@ class AOTaskAgentStep(ActionStep[AOTaskAgentInput, AOTaskAgentOutput]):
                 context,
                 response,
                 turn_index,
+                inputs.max_model_calls,
                 model_started_at,
                 messages,
                 tools_used,
