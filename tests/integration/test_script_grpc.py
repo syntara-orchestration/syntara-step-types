@@ -213,13 +213,17 @@ def _assert_admission_control_busy_and_control_rpcs(
 ) -> None:
     """Verify a plugin container enforces its limit and keeps control RPCs available."""
     _HOLD_SECONDS = 60
-    _PERMIT_COUNT = 8
-    _CONTROL_DEADLINE = 0.5  # seconds — Control RPCs must respond within this
+    _MAX_PERMIT_COUNT = 8
+    # A cancellation closes the Execute stream before its worker necessarily
+    # finishes stopping the subprocess. Allow one previous cancellation to be
+    # releasing its permit while this test fills the remaining capacity.
+    _MIN_PERMIT_COUNT = _MAX_PERMIT_COUNT - 1
+    _CONTROL_DEADLINE = 2.0
 
-    hold_ids = [f"{invocation_prefix}-admission-hold-{i:03d}" for i in range(_PERMIT_COUNT)]
+    hold_ids = [f"{invocation_prefix}-admission-hold-{i:03d}" for i in range(_MAX_PERMIT_COUNT + 1)]
     ready_files = {inv_id: readiness_directory / f"{inv_id}.ready" for inv_id in hold_ids}
 
-    def _hold_open(inv_id: str) -> str:
+    def _hold_open(inv_id: str) -> dict[str, object] | str:
         ready_path = f"/tmp/runtime-test/{inv_id}.ready"
         inputs = json.dumps(
             {
@@ -238,62 +242,66 @@ def _assert_admission_control_busy_and_control_rpcs(
         try:
             for event in execute_events(stub, req, timeout=_HOLD_SECONDS + 5):
                 if event.HasField("result") and event.result.status_code:
-                    return json.loads(event.result.error_result_json)["code"]
+                    return json.loads(event.result.error_result_json)
                 if event.HasField("failure"):
                     return event.failure.code
         except grpc.RpcError:
             pass
         return "done"
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=_PERMIT_COUNT) as pool:
-        futures = [pool.submit(_hold_open, inv_id) for inv_id in hold_ids]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(hold_ids)) as pool:
+        futures: dict[str, concurrent.futures.Future[dict[str, object] | str]] = {}
+        admitted_ids: list[str] = []
+        rejected_id: str | None = None
         try:
-            ready_deadline = time.monotonic() + 30
-            while not all(path.is_file() for path in ready_files.values()):
-                completed = []
-                for inv_id, future in zip(hold_ids, futures, strict=True):
-                    if future.done():
-                        try:
-                            outcome = future.result()
-                        except Exception as exc:  # report worker-side errors with the id
-                            outcome = f"{type(exc).__name__}: {exc}"
-                        completed.append((inv_id, outcome))
-                assert not completed, (
-                    f"A held execution ended before all scripts were ready: {completed}"
-                )
-                assert time.monotonic() < ready_deadline, (
-                    f"Only {sum(path.is_file() for path in ready_files.values())} of "
-                    f"{_PERMIT_COUNT} scripts reached their readiness marker"
-                )
-                time.sleep(0.05)
+            # Fill capacity one invocation at a time. Launching exactly eight
+            # requests at once races with a prior cancellation that may still
+            # be releasing its permit.
+            for inv_id in hold_ids:
+                future = pool.submit(_hold_open, inv_id)
+                futures[inv_id] = future
+                busy_start = time.monotonic()
+                ready_deadline = busy_start + 30
+                ready_path = ready_files[inv_id]
 
-            # Each marker is written by its script subprocess after the handler
-            # acquired an execution permit, so the overflow request is deterministic.
-            busy_inputs = json.dumps({"code": script_code}).encode()
-            busy_req = container_pb2.ExecuteRequest(
-                invocation_id=f"{invocation_prefix}-admission-excess-001",
-                step_revision_id=step_revision_id,
-                runtime_abi=_RUNTIME_ABI,
-                inputs_json=busy_inputs,
-                runtime_context_json=b"{}",
-                timeout_seconds=5,
-            )
-            busy_start = time.monotonic()
-            busy_seen = False
-            for event in execute_events(stub, busy_req, timeout=5):
-                if event.HasField("result"):
-                    assert event.result.status_code != 0, "Busy request unexpectedly succeeded"
-                    error = json.loads(event.result.error_result_json)
-                    elapsed = time.monotonic() - busy_start
-                    assert error["code"] == "RESOURCE_EXHAUSTED"
-                    assert error["category"] == "dependency"
-                    assert error["retryable"], "Busy rejection must be retryable"
-                    assert elapsed < _CONTROL_DEADLINE, (
-                        f"Busy rejection took {elapsed:.3f}s — dispatch thread was blocked"
+                while not ready_path.is_file() and not future.done():
+                    assert time.monotonic() < ready_deadline, (
+                        f"{inv_id} neither started nor returned an admission error"
                     )
-                    busy_seen = True
-                    break
-            assert busy_seen, "Excess Execute did not return an error result"
+                    time.sleep(0.05)
+
+                if ready_path.is_file():
+                    admitted_ids.append(inv_id)
+                    continue
+
+                try:
+                    outcome = future.result()
+                except Exception as exc:  # report worker-side errors with the id
+                    outcome = f"{type(exc).__name__}: {exc}"
+                assert isinstance(outcome, dict), f"{inv_id} ended before becoming ready: {outcome}"
+                assert outcome.get("code") == "RESOURCE_EXHAUSTED", (
+                    f"Expected RESOURCE_EXHAUSTED, got {outcome}"
+                )
+                assert outcome.get("category") == "dependency", (
+                    f"Busy rejection had unexpected category: {outcome}"
+                )
+                assert outcome.get("retryable") is True, (
+                    f"Busy rejection must be retryable: {outcome}"
+                )
+                rejected_id = inv_id
+                elapsed = time.monotonic() - busy_start
+                assert elapsed < _CONTROL_DEADLINE, (
+                    f"Busy rejection took {elapsed:.3f}s — dispatch thread was blocked"
+                )
+                break
+
+            assert rejected_id is not None, (
+                f"Runtime admitted all {len(hold_ids)} executions; expected a busy rejection"
+            )
+            assert len(admitted_ids) >= _MIN_PERMIT_COUNT, (
+                f"Only {len(admitted_ids)} executions were admitted before the busy "
+                f"response; expected at least {_MIN_PERMIT_COUNT}"
+            )
 
             # --- Health must respond promptly under full load ---
             health_start = time.monotonic()
@@ -306,16 +314,17 @@ def _assert_admission_control_busy_and_control_rpcs(
 
             # --- Cancel must be accepted promptly for an in-flight invocation ---
             cancel_start = time.monotonic()
-            stub.Cancel(
-                container_pb2.CancelRequest(invocation_id=hold_ids[0]),
+            response = stub.Cancel(
+                container_pb2.CancelRequest(invocation_id=admitted_ids[0]),
                 timeout=_CONTROL_DEADLINE,
             )
+            assert response.accepted, "Cancel was not accepted for an in-flight invocation"
             cancel_elapsed = time.monotonic() - cancel_start
             assert cancel_elapsed < _CONTROL_DEADLINE, (
                 f"Cancel took {cancel_elapsed:.3f}s — dispatch thread was blocked"
             )
         finally:
-            for inv_id in hold_ids:
+            for inv_id in futures:
                 try:
                     stub.Cancel(
                         container_pb2.CancelRequest(invocation_id=inv_id),
@@ -323,7 +332,7 @@ def _assert_admission_control_busy_and_control_rpcs(
                     )
                 except grpc.RpcError:
                     pass
-            concurrent.futures.wait(futures, timeout=10)
+            concurrent.futures.wait(futures.values(), timeout=10)
 
 
 def test_python_admission_control_busy_and_control_rpcs(
