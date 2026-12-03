@@ -21,7 +21,7 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["runtime-common", "script-runtime", "http-request", "aap-wf"]
+members = ["runtime-common", "script-runtime", "http-request", "aap-wf", "ao-task-agent"]
 
 [tool.uv.sources]
 syntara-runtime-server = { workspace = true }
@@ -51,7 +51,12 @@ module = ["syntara_plugin.*", "grpc.*", "respx.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
-source = ["syntara_node_http_request", "syntara_node_script", "syntara_node_aap_wf"]
+source = [
+    "syntara_node_http_request",
+    "syntara_node_script",
+    "syntara_node_aap_wf",
+    "syntara_node_ao_task_agent",
+]
 
 [tool.coverage.report]
 show_missing = true

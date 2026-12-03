@@ -2,8 +2,8 @@
 
 > First deliverable of the GA step-types migration pathway.  
 > Script rows are **filled** against AO `devel` + step-types `devel`.  
-> The AAP workflow row is **filled** on the step-types side (AO cutover pending).
-> HTTP / agentic / AAP job rows are **stubs** (AO contract frozen; EP cutover not done).
+> HTTP and agentic rows record their current step-type runtime and AO rollout status.
+> The AAP workflow row is **filled** on the step-types side (AO cutover pending); the AAP job-template row remains a stub.
 > Schema dialect: JSON Schema **2020-12** (SDK and AO). The execution result stays a `StandardOutputWrapper`. AO expression namespaces use an interim projection of that wrapper (see Envelope rule). Do not publish `statusCode`, `statusMessage`, or `errorResult` as template fields.
 
 ## How to read this matrix
@@ -177,16 +177,22 @@ output_freeze:
 
 ---
 
-## Agentic (stub)
+## Agentic (container runtime milestone)
 
 | Field | Value |
 |---|---|
 | AO node type | `agentic` |
-| AO activity today | `execute_agentic_activity` (Agent Orchestrator client + async signals) |
-| Plugin on step-types `devel` | **None** |
+| AO activity today | Existing agent invocation path; the container Action is enabled by AO configuration |
+| Plugin on this step-types branch | `ao-task-agent` Action, `syntara.ao-task-agent.ao-task-agent` |
 | Legacy remote | `feat/agent-step` (pre-Plugin/Action; not checklist baseline) |
-| EP status | **Not EP** — different async model |
-| Special case | Invocation ack ≠ final AO `output`; pathway must not assume script-like `WorkExecute` completion alone |
+| EP status | One workload per invocation; EP relays model and MCP host operations between the container and AO |
+| Special case | AO prepares prompt context and tool schemas, owns provider and MCP access, and persists the final answer and trace |
+
+The container runs the bounded agent loop. It requests model turns and MCP
+operations through the SDK toolbox callbacks; EP relays those requests to AO.
+The container does not read AO databases or connect to model providers or MCP
+servers directly. AO reads and parses uploaded files before constructing the
+workload input.
 
 **Output freeze (AO `AgenticOutput` / resultSchema)**
 
@@ -198,7 +204,11 @@ output_freeze:
 | `structured_output_metadata` | optional |
 | `integration_ids` | optional |
 
-**Input freeze (AO today):** `prompt` (required), `agent`, `model` / `llm_model_id`, `credential_id`, tool selection fields, `response_schema`, `file_ids`, `integration_connections`.
+The Action output also carries the final content, turn and duration accounting,
+provider metadata, tools used, a bounded tool trace, and token usage records for
+AO to persist.
+
+**Input freeze (AO today):** `prompt` (required), `agent`, `model` / `llm_model_id`, `credential_id`, tool selection fields, `response_schema`, `file_ids`, `integration_connections`. AO resolves these and sends prepared messages, selected MCP tool schemas, the response schema, and a model-call limit as Action inputs.
 
 ---
 
@@ -307,5 +317,5 @@ output_freeze:
 | AO schemas | `syntara/backend/src/syntara/schemas/workflows/v2/executors/{script,http_request,agentic,aap_*}.schema.json` (AO `devel`) |
 | AO output models | `…/workflow_definition.py` → `ScriptOutput`, `HttpRequestOutput`, `AgenticOutput`, `AAP*Output` (AO `devel`) |
 | AO dispatch | `…/workflows/workflow_engine/activities/ep/ep_dispatch_activity.py`, `node_container_images`, `script_nodes_enabled` (AO `devel`) |
-| Step plugins | `script-python/`, `script-bash/`, `http-request/` manifests + `Makefile` / `.tekton` (this repo, `devel`) |
+| Step plugins | `script-python/`, `script-bash/`, `http-request/`, and `ao-task-agent/` manifests + `Makefile` / `.tekton` (this repo, feature branch) |
 | EP protocol | `syntara-execution-plane` `docs/workload-protocol.md`, `docs/integration.md` (EP `devel`) |

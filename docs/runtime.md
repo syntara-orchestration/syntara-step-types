@@ -2,8 +2,8 @@
 
 Step containers implement the `ContainerService` proto from
 `syntara-plugin-contracts` and expose a gRPC server on port 50051. The Python,
-Bash, and HTTP Request images use runtime ABI `syntara.container/v1alpha2` and
-can serve multiple concurrent invocations.
+Bash, HTTP Request, AAP Workflow, and AO Task Agent images use runtime ABI
+`syntara.container/v1alpha2` and can serve multiple concurrent invocations.
 
 | RPC | Behaviour |
 | --- | --- |
@@ -49,14 +49,15 @@ the SDK server path.
 
 ## Connections and TLS
 
-All three images listen on `0.0.0.0:50051` and require mutual TLS. The Execution
-Plane mounts the per-attempt workload certificate, private key, and client CA
-under `/run/secrets/runtime-grpc/`, then supplies their paths through
+All workload images listen on `0.0.0.0:50051` and require mutual TLS. The shared
+listener wraps the SDK `ContainerRuntimeService` without changing its RPC
+behavior. The Execution Plane mounts the per-attempt workload certificate,
+private key, and client CA under `/run/secrets/runtime-grpc/`, then supplies
+their paths through
 `SYNTARA_RUNTIME_GRPC_TLS_CERT`, `SYNTARA_RUNTIME_GRPC_TLS_KEY`, and
 `SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA`. The shared listener refuses to start if
 any file is missing and requires clients to present a certificate signed by
-that CA. HTTP Request uses the same mTLS listener; none of the three images
-falls back to plaintext gRPC.
+that CA. None of the workload images falls back to plaintext gRPC.
 
 When running any of these images outside the Execution Plane, mount equivalent
 TLS files at those paths and connect with a client certificate signed by the

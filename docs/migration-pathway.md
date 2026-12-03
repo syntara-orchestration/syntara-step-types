@@ -7,15 +7,16 @@
 
 This document is the **reusable checklist** for moving an existing Automation
 Orchestrator (AO) executor onto a step-types container image that Execution
-Plane (EP) can run. It does **not** itself port agent/AAP steps; those follow
-the same steps when ready.
+Plane (EP) can run. The initial AO task agent Action is included as a separate
+milestone: AO prepares its payload and owns provider/MCP access, while the
+container runs the bounded agent loop through SDK host callbacks.
 
 ## Ownership cheat-sheet
 
 | Layer | Owns | Does not own |
 |---|---|---|
 | **Step package (this repo)** | `plugin.yaml` / Action manifest, Pydantic models, `ActionStep.run()`, Containerfile, examples, unit/integration tests | Workflow catalog, Temporal, cluster scheduling |
-| **SDK (`syntara-plugin-sdk` / `syntara-plugin-contracts`)** | Manifest schemas (JSON Schema **2020-12**), `StandardOutputWrapper`, gRPC `syntara.container/v1alpha1`, CLI validate/run/build, harness | Product image publishing, AO expressions |
+| **SDK (`syntara-plugin-sdk` / `syntara-plugin-contracts`)** | Manifest schemas (JSON Schema **2020-12**), `StandardOutputWrapper`, runtime ABI `syntara.container/v1alpha2` (protobuf service path `v1alpha1`), CLI validate/run/build, harness | Product image publishing, AO expressions |
 | **Execution Plane** | `work.execute`, Health→Execute fence, result persist, cancel, `work.execute.completed` callback | Plugin discovery, step I/O schema validation, `${node.field}` evaluation |
 | **Automation Orchestrator** | Node `parameterSchema` / `resultSchema`, expression namespaces, image map, enable flags, `WorkExecute` submit, callback→Temporal, credential resolve policy | In-image step implementation |
 
@@ -74,6 +75,10 @@ when convenient):
   [src/ …]               # ActionStep[TIn, TOut] (+ shared runtime package if needed)
 ```
 
+The repository-level `runtime-common/src/syntara_runtime_server` package wraps
+the SDK `ContainerRuntimeService` with the shared mTLS listener; container
+images that use it copy that module into their runtime image.
+
 Requirements:
 
 1. `apiVersion: syntara.io/v1alpha1`
@@ -90,6 +95,9 @@ Requirements:
    (`namespace.plugin.step`) is not that revision.
 7. Pin `syntara-plugin-contracts` to the same reviewed version as EP
    (joint pin: **`0.1.0a8`**)
+8. Keep the SDK `ContainerRuntimeService` unchanged and use the shared
+   `runtime-common` listener to require mTLS on the gRPC transport. EP supplies
+   the per-attempt server certificate, private key, and client CA paths.
 
 Copy an existing plugin (`script-python` or `http-request`) rather than
 scaffolding from scratch unless the SDK `syntara-plugin init` path matches
