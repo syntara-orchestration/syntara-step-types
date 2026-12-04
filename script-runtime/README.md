@@ -12,3 +12,8 @@ to pick up this behavior.
 This uses the existing structured-error support in the repository-pinned SDK;
 no SDK release is required. Consumers must carry the extra error fields through
 their own error mapping before users can see them.
+
+Failed scripts return `BUSINESS_RULE_FAILED` with `return_code`, `stdout`, and
+`stderr`. Logs are truncated at valid UTF-8 boundaries when the complete canonical
+error JSON exceeds 1,048,576 bytes, including metadata and the truncation notice.
+Consumers must preserve these fields in downstream error mapping.

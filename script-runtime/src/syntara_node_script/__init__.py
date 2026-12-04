@@ -23,6 +23,7 @@ from .executor import (
     ScriptCancelledError,
     ScriptExecutionError,
     ScriptTimeoutError,
+    _fit_serialized_result,
     run_script_async,
 )
 
@@ -73,6 +74,20 @@ class ScriptErrorResult(ErrorResult):
     stderr: str
 
 
+# The SDK error-result budget is smaller than its successful-output budget.
+MAX_SERIALIZED_ERROR_BYTES = 1_048_576
+
+
+def _script_error_result(**fields: Any) -> ScriptErrorResult:
+    error = ScriptErrorResult(**fields)
+    fitted = _fit_serialized_result(
+        error.model_dump(mode="json"),
+        byte_limit=MAX_SERIALIZED_ERROR_BYTES,
+        notice="\n[Output truncated: combined serialized error exceeded 1048576 byte limit]",
+    )
+    return ScriptErrorResult(**fitted)
+
+
 def _run_script[OutputT: ScriptOutput](
     language: Literal["python", "bash"],
     inputs: ScriptInput,
@@ -115,7 +130,7 @@ def _run_script[OutputT: ScriptOutput](
         raise StepFailure(
             1,
             message,
-            error_result=ScriptErrorResult(
+            error_result=_script_error_result(
                 message=message,
                 code=ErrorCode.BUSINESS_RULE_FAILED.value,
                 category=ErrorCategory.BUSINESS,
@@ -124,7 +139,6 @@ def _run_script[OutputT: ScriptOutput](
                 stdout=exc.stdout,
                 stderr=exc.stderr,
             ),
-
         ) from exc
     except ScriptTimeoutError as exc:
         message = "Script execution timed out"

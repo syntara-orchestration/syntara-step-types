@@ -101,3 +101,8 @@ each image must be given the server cert, server key, and client CA at
 `/run/secrets/runtime-grpc/`; connect with a gRPC client certificate trusted by
 that CA and the `syntara-plugin-contracts` proto (`container.proto`). In the
 Execution Plane, the per-attempt Secret provides these files automatically.
+
+Failed scripts return `BUSINESS_RULE_FAILED` with `return_code`, `stdout`, and
+`stderr`. Logs are truncated at valid UTF-8 boundaries when the complete canonical
+error JSON exceeds 1,048,576 bytes, including metadata and the truncation notice.
+Consumers must preserve these fields in downstream error mapping.
