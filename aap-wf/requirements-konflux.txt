@@ -291,9 +291,9 @@ rpds-py==2026.9.1 \
     # via
     #   jsonschema
     #   referencing
-syntara-plugin-contracts==0.1.0a9 \
-    --hash=sha256:48e1349912aa5531e4d55ed6b6f04c2ab438dfcb3e26aa9ccb95906fb1763c88 \
-    --hash=sha256:691342c13324bc6964d9c06015543865451de6748e7ea9cded8d2698126bbea2
+syntara-plugin-contracts==0.1.0a8 \
+    --hash=sha256:8b80f6a5b7c8e926898cf4ebeb54221e3128aaf6a3f14f2650f7f8438b752178 \
+    --hash=sha256:bb271c00e76d78efb490913ec21a94f62a31ab5f95dd6fa1d3c6274783e4a9ff
     # via
     #   syntara-node-aap-wf
     #   syntara-runtime-server
