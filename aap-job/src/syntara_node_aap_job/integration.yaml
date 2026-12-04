@@ -5,12 +5,13 @@ metadata:
   displayName: Ansible Automation Platform
   description: Ansible Automation Platform Controller connection for the job template step.
 spec:
-  id: ansible_automation_platform
+  id: syntara.aap
   endpointKinds: [https]
   credentialTypes: [syntara.aap.auth]
   configuration:
     kind: inline
     value:
+      $schema: https://json-schema.org/draft/2020-12/schema
       type: object
       additionalProperties: false
       required: [baseUrl]

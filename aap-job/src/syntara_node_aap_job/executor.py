@@ -7,7 +7,7 @@ import json
 import re
 import ssl
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from threading import Event
 from typing import Any
 from urllib.parse import urlsplit
@@ -487,6 +487,7 @@ async def _execute(
     context_values: Mapping[str, Any],
     credential: dict[str, Any],
     cancellation: Event | None,
+    partial_result_reporter: Callable[[Mapping[str, Any]], None] | None,
 ) -> AAPJobTemplateOutput:
     base_url, verify = _endpoint_and_tls(context_values)
     headers, basic_auth = _auth(credential)
@@ -495,6 +496,9 @@ async def _execute(
     try:
         async with httpx.AsyncClient(verify=verify, timeout=timeout) as client:
             job_id, _template_id = await _launch_job(client, config, base_url, headers, basic_auth)
+            job_url = f"{base_url}/execution/jobs/playbook/{job_id}/output"
+            if partial_result_reporter is not None:
+                partial_result_reporter({"job_id": job_id, "job_url": job_url})
             job_data = await _poll_job(
                 client,
                 job_id,
@@ -520,7 +524,7 @@ async def _execute(
     finished = job_data.get("finished")
     output = AAPJobTemplateOutput(
         job_id=job_id,
-        job_url=f"{base_url}/execution/jobs/playbook/{job_id}/output",
+        job_url=job_url,
         job_status=final_status,
         artifacts=artifacts if isinstance(artifacts, dict) else {},
         created=created if isinstance(created, str) else "",
@@ -537,8 +541,12 @@ def execute_aap_job_template(
     context_values: Mapping[str, Any],
     credential: dict[str, Any],
     cancellation: Event | None = None,
+    *,
+    partial_result_reporter: Callable[[Mapping[str, Any]], None] | None = None,
 ) -> AAPJobTemplateOutput:
     """Run the async launch-and-poll sequence from the SDK's sync hook."""
     if cancellation is not None and cancellation.is_set():
         raise AAPExecutionError("AAP job execution was cancelled before starting.")
-    return asyncio.run(_execute(config, context_values, credential, cancellation))
+    return asyncio.run(
+        _execute(config, context_values, credential, cancellation, partial_result_reporter)
+    )

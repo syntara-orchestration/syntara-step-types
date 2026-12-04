@@ -52,6 +52,9 @@ class AAPJobTemplateStep(ActionStep[AAPJobTemplateInput, AAPJobTemplateOutput]):
                     context.runtime_context,
                     credential_value,
                     context.cancellation,
+                    partial_result_reporter=lambda data: context.report_partial_result(
+                        data, is_last=True
+                    ),
                 )
             except ContainerInvocationError:
                 raise

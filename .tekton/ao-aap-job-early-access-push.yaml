@@ -9,18 +9,18 @@ metadata:
     pipelinesascode.tekton.dev/cancel-in-progress: 'true'
     pipelinesascode.tekton.dev/max-keep-runs: '3'
     pipelinesascode.tekton.dev/on-cel-expression: >-
-      event == "push" && target_branch == "devel" &&
+      event == "push" && target_branch == "early-access" &&
       files.all.exists(x,
-        x.startsWith("aap-job-template/") ||
+        x.startsWith("aap-job/") ||
         x == "pyproject.toml" ||
         x == "uv.lock" ||
-        ".tekton/ao-aap-job-template-devel-push.yaml".pathChanged())
+        ".tekton/ao-aap-job-early-access-push.yaml".pathChanged())
   creationTimestamp: null
   labels:
-    appstudio.openshift.io/application: ansible-automation-orchestrator-devel
-    appstudio.openshift.io/component: ao-aap-job-template-devel
+    appstudio.openshift.io/application: ansible-automation-orchestrator-early-access
+    appstudio.openshift.io/component: ao-aap-job-early-access
     pipelines.appstudio.openshift.io/type: build
-  name: ao-aap-job-template-devel-on-push
+  name: ao-aap-job-early-access-on-push
   namespace: nexus-tenant
 spec:
   params:
@@ -29,9 +29,9 @@ spec:
     - name: revision
       value: '{{revision}}'
     - name: output-image
-      value: quay.io/redhat-user-workloads/nexus-tenant/ansible-automation-platform/ao-aap-job-template-rhel9:{{revision}}
+      value: quay.io/redhat-user-workloads/nexus-tenant/ansible-automation-platform/ao-aap-job-rhel9:{{revision}}
     - name: dockerfile
-      value: aap-job-template/Containerfile
+      value: aap-job/Containerfile
     - name: path-context
       value: .
     - name: build-args
@@ -54,7 +54,7 @@ spec:
         value: quay-aap-ci-viewer
     resolver: bundles
   taskRunTemplate:
-    serviceAccountName: build-pipeline-ao-aap-job-template-devel
+    serviceAccountName: build-pipeline-ao-aap-job-early-access
   workspaces:
     - name: git-auth
       secret:

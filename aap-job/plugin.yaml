@@ -2,7 +2,7 @@ apiVersion: syntara.io/v1alpha1
 kind: Plugin
 metadata:
   namespace: syntara
-  name: aap-job-template
+  name: aap-job
   version: 0.1.0
   displayName: AAP Job Template
   description: Launches an Ansible Automation Platform job template and waits for completion.
@@ -10,9 +10,9 @@ spec:
   documentation:
     path: README.md
   workloads:
-    aap-job-template:
-      image: aap-job-template-runner
+    aap-job:
+      image: aap-job-runner
   targets:
     - manifest.yaml
-    - src/syntara_node_aap_job_template/integration.yaml
-    - src/syntara_node_aap_job_template/aap-credential.yaml
+    - src/syntara_node_aap_job/integration.yaml
+    - src/syntara_node_aap_job/aap-credential.yaml
