@@ -322,15 +322,20 @@ def _utf8_prefix(value: str, byte_limit: int) -> str:
     return value.encode("utf-8")[:byte_limit].decode("utf-8", errors="ignore")
 
 
-def _fit_serialized_result(result: dict[str, Any]) -> dict[str, Any]:
+def _fit_serialized_result(
+    result: dict[str, Any],
+    *,
+    byte_limit: int = MAX_SERIALIZED_RESULT_BYTES,
+    notice: str = _AGGREGATE_OUTPUT_TRUNCATION_NOTICE,
+) -> dict[str, Any]:
     """Trim combined stdout/stderr to the inline result budget when necessary."""
-    if len(canonical_json_bytes(result)) <= MAX_SERIALIZED_RESULT_BYTES:
+    if len(canonical_json_bytes(result)) <= byte_limit:
         return result
 
     result = dict(result)
     if "stdout_json" in result:
         result["stdout_json"] = None
-        if len(canonical_json_bytes(result)) <= MAX_SERIALIZED_RESULT_BYTES:
+        if len(canonical_json_bytes(result)) <= byte_limit:
             return result
 
     stdout = result["stdout"]
@@ -348,9 +353,7 @@ def _fit_serialized_result(result: dict[str, Any]) -> dict[str, Any]:
             stderr_bytes = 0
         candidate = dict(result)
         candidate["stdout"] = _utf8_prefix(stdout, stdout_bytes)
-        candidate["stderr"] = (
-            _utf8_prefix(stderr, stderr_bytes) + _AGGREGATE_OUTPUT_TRUNCATION_NOTICE
-        )
+        candidate["stderr"] = _utf8_prefix(stderr, stderr_bytes) + notice
         return candidate
 
     low = 0
@@ -359,7 +362,7 @@ def _fit_serialized_result(result: dict[str, Any]) -> dict[str, Any]:
     while low <= high:
         retained_bytes = (low + high) // 2
         candidate = candidate_for(retained_bytes)
-        if len(canonical_json_bytes(candidate)) <= MAX_SERIALIZED_RESULT_BYTES:
+        if len(canonical_json_bytes(candidate)) <= byte_limit:
             best = candidate
             low = retained_bytes + 1
         else:

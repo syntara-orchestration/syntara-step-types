@@ -11,6 +11,7 @@ from syntara_plugin.runtime import (
     ActionStep,
     ErrorCategory,
     ErrorCode,
+    ErrorResult,
     ExecutionContext,
     StepFailure,
 )
@@ -22,6 +23,7 @@ from .executor import (
     ScriptCancelledError,
     ScriptExecutionError,
     ScriptTimeoutError,
+    _fit_serialized_result,
     run_script_async,
 )
 
@@ -62,6 +64,28 @@ class PythonScriptOutput(ScriptOutput):
 
 class BashScriptOutput(ScriptOutput):
     pass
+
+
+class ScriptErrorResult(ErrorResult):
+    """A completed subprocess failure with its captured diagnostic output."""
+
+    return_code: int
+    stdout: str
+    stderr: str
+
+
+# The SDK error-result budget is smaller than its successful-output budget.
+MAX_SERIALIZED_ERROR_BYTES = 1_048_576
+
+
+def _script_error_result(**fields: Any) -> ScriptErrorResult:
+    error = ScriptErrorResult(**fields)
+    fitted = _fit_serialized_result(
+        error.model_dump(mode="json"),
+        byte_limit=MAX_SERIALIZED_ERROR_BYTES,
+        notice="\n[Output truncated: combined serialized error exceeded 1048576 byte limit]",
+    )
+    return ScriptErrorResult(**fitted)
 
 
 def _run_script[OutputT: ScriptOutput](
@@ -106,10 +130,15 @@ def _run_script[OutputT: ScriptOutput](
         raise StepFailure(
             1,
             message,
-            message,
-            code=ErrorCode.BUSINESS_RULE_FAILED.value,
-            category=ErrorCategory.BUSINESS,
-            retryable=False,
+            error_result=_script_error_result(
+                message=message,
+                code=ErrorCode.BUSINESS_RULE_FAILED.value,
+                category=ErrorCategory.BUSINESS,
+                retryable=False,
+                return_code=exc.exit_code,
+                stdout=exc.stdout,
+                stderr=exc.stderr,
+            ),
         ) from exc
     except ScriptTimeoutError as exc:
         message = "Script execution timed out"

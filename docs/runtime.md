@@ -82,6 +82,8 @@ supported structured codes; for example, `TIMEOUT` maps to `TIMEOUT_EXCEEDED`.
 The `Failure` event remains reserved for runtime or protocol failures.
 
 | Structured `ErrorCode` | Category | Meaning | Retryable |
+
+
 | --- | --- | --- | --- |
 | `BUSINESS_RULE_FAILED` | `business` | Script non-zero exit; HTTP 4xx | No |
 | `DEPENDENCY_FAILED` | `dependency` | HTTP 429/502/503/504; network error | Yes |
@@ -99,3 +101,8 @@ each image must be given the server cert, server key, and client CA at
 `/run/secrets/runtime-grpc/`; connect with a gRPC client certificate trusted by
 that CA and the `syntara-plugin-contracts` proto (`container.proto`). In the
 Execution Plane, the per-attempt Secret provides these files automatically.
+
+Failed scripts return `BUSINESS_RULE_FAILED` with `return_code`, `stdout`, and
+`stderr`. Logs are truncated at valid UTF-8 boundaries when the complete canonical
+error JSON exceeds 1,048,576 bytes, including metadata and the truncation notice.
+Consumers must preserve these fields in downstream error mapping.

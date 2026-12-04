@@ -200,3 +200,82 @@ async def test_serialized_result_limit_truncates_output():
     )
     assert len(canonical_json_bytes(result)) <= MAX_SERIALIZED_RESULT_BYTES
     assert "combined serialized result exceeded" in result["stderr"]
+
+
+@pytest.mark.parametrize(
+    ("step", "code"),
+    [
+        (BashScriptStep(), "echo before; echo problem >&2; exit 7"),
+        (
+            PythonScriptStep(),
+            'import sys; print("before"); print("problem", file=sys.stderr); sys.exit(7)',
+        ),
+    ],
+)
+def test_failed_script_preserves_captured_output(step, code, context):
+    with pytest.raises(StepFailure) as error:
+        step.run(ScriptInput(code=code), context)
+    detail = error.value.error_result.model_dump()
+    assert detail["return_code"] == 7
+    assert detail["stdout"] == "before\n"
+    assert detail["stderr"] == "problem\n"
+    assert detail["code"] == "BUSINESS_RULE_FAILED"
+    assert detail["category"] == "business"
+    assert detail["retryable"] is False
+
+
+@pytest.mark.parametrize(
+    "stdout,stderr",
+    [
+        ("x" * 1100000, ""),
+        ("", "y" * 1100000),
+        ('"\\\n\x00' * 150000, "é😀" * 150000),
+        ("small", "complete"),
+    ],
+)
+def test_error_payload_budget(stdout, stderr):
+    from syntara_node_script import MAX_SERIALIZED_ERROR_BYTES, _script_error_result
+    from syntara_plugin.contracts import canonical_json_bytes
+
+    fields = dict(
+        message="Script exited with code 7",
+        code="BUSINESS_RULE_FAILED",
+        category="business",
+        retryable=False,
+        return_code=7,
+        stdout=stdout,
+        stderr=stderr,
+    )
+    error = _script_error_result(**fields).model_dump(mode="json")
+    assert len(canonical_json_bytes(error)) <= MAX_SERIALIZED_ERROR_BYTES
+    assert error["return_code"] == 7
+    assert error["retryable"] is False
+    if stdout == "small":
+        assert error["stdout"] == stdout
+        assert error["stderr"] == stderr
+    else:
+        assert "Output truncated" in error["stderr"]
+
+
+def test_error_payload_exact_boundary():
+    from syntara_node_script import MAX_SERIALIZED_ERROR_BYTES, _script_error_result
+    from syntara_plugin.contracts import canonical_json_bytes
+
+    fields = dict(
+        message="failure",
+        code="BUSINESS_RULE_FAILED",
+        category="business",
+        retryable=False,
+        return_code=7,
+        stdout="",
+        stderr="",
+    )
+    overhead = len(canonical_json_bytes(_script_error_result(**fields).model_dump(mode="json")))
+    fields["stdout"] = "x" * (MAX_SERIALIZED_ERROR_BYTES - overhead)
+    exact = _script_error_result(**fields).model_dump(mode="json")
+    assert len(canonical_json_bytes(exact)) == MAX_SERIALIZED_ERROR_BYTES
+    assert exact["stderr"] == ""
+    fields["stdout"] += "x"
+    over = _script_error_result(**fields).model_dump(mode="json")
+    assert len(canonical_json_bytes(over)) <= MAX_SERIALIZED_ERROR_BYTES
+    assert "Output truncated" in over["stderr"]
