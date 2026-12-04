@@ -26,7 +26,7 @@ _PLUGIN_DIRECTORIES = {
         "script-bash",
         "aap-wf",
         "ao-task-agent",
-        "aap-job-template",
+        "aap-job",
     )
 }
 

@@ -4,22 +4,25 @@ manifest: plugin.yaml
 
 registry:
   origin: http://localhost:5000
-  artifactRepository: syntara/plugins/aap-job-template
-  workloadRepository: syntara/workloads/aap-job-template
+  artifactRepository: syntara/plugins/aap-job
+  workloadRepository: syntara/workloads/aap-job
   catalogRepository: syntara/catalog-index
   username: publisher
   allowInsecureLoopbackHttp: true
 
 build:
-  artifactOutput: dist/aap-job-template.oci.tar
+  artifactOutput: dist/aap-job.oci.tar
   runtimeBindings: runtime-bindings.yaml
   workloads:
-    aap-job-template:
+    aap-job:
       engine: podman
       context: ..
       containerfile: Containerfile
       tag: 0.1.0
       platform: linux/amd64
+      runtimeMetadata:
+        language: python
+        version: "3.12.16"
 
 publish:
   channel: 0.1.0

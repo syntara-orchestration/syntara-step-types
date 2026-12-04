@@ -1,0 +1,6 @@
+{
+  "abi": "syntara.container/v1alpha2",
+  "adapter": {
+    "bindingsFactory": "syntara_node_aap_job.runtime:create_bindings"
+  }
+}

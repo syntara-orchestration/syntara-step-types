@@ -6,7 +6,7 @@ requires-python = ">=3.12, <3.15"
 members = [
     "syntara-node-aap-wf",
     "syntara-node-ao-task-agent",
-    "syntara-node-aap-job-template",
+    "syntara-node-aap-job",
     "syntara-node-http-request",
     "syntara-node-script-runtime",
     "syntara-runtime-server",
@@ -854,9 +854,9 @@ requires-dist = [
 ]
 
 [[package]]
-name = "syntara-node-aap-job-template"
+name = "syntara-node-aap-job"
 version = "0.1.0"
-source = { editable = "aap-job-template" }
+source = { editable = "aap-job" }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
@@ -869,7 +869,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
     { name = "pydantic", specifier = ">=2.10" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "syntara-plugin-contracts", specifier = ">=0.1.0a5" },
+    { name = "syntara-plugin-contracts", specifier = ">=0.1.0a8" },
 ]
 
 [[package]]

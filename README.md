@@ -81,7 +81,7 @@ runtime.
 | Python script | `script-python/` | `syntara-node-script-python` | `ao-python-rhel9` |
 | Bash script | `script-bash/` | `syntara-node-script-bash` | `ao-bash-rhel9` |
 | AO Task Agent | `ao-task-agent/` | `syntara-node-ao-task-agent` | `ao-task-agent-rhel9` |
-| AAP job template | `aap-job-template/` | `syntara-node-aap-job-template` | — |
+| AAP job template | `aap-job/` | `syntara-node-aap-job` | — |
 
 The `make node-image` targets call `syntara-plugin build` to build the plugin,
 runtime binding, and workload image archives. They then load the workload archive
@@ -97,7 +97,7 @@ repository root:
 ```bash
 make node-images CONTAINER_ENGINE=podman TAG=local-test
 make node-image NODE=script-python CONTAINER_ENGINE=podman TAG=local-test
-make node-image NODE=aap-job-template CONTAINER_ENGINE=podman TAG=local-test
+make node-image NODE=aap-job CONTAINER_ENGINE=podman TAG=local-test
 ```
 
 The AAP job template step needs a host-supplied `aapEndpoint` runtime context

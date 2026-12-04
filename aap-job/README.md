@@ -44,6 +44,11 @@ Controller job when its SDK invocation is cancelled. HTTP and authentication
 errors are reported without logging credential values or Controller response
 bodies.
 
+After AAP accepts the launch, the step emits one best-effort partial result
+with `job_id` and `job_url`, marked as the last partial update, before it starts
+polling. This is non-terminal; the step still completes only after the
+Controller job reaches a terminal state.
+
 ## Trusted runtime context
 
 The host must supply the selected integration as `aapEndpoint` (an HTTPS base
@@ -56,5 +61,5 @@ authentication material in workflow inputs.
 From the repository root:
 
 ```bash
-make node-image NODE=aap-job-template TAG=local-test
+make node-image NODE=aap-job TAG=local-test
 ```

@@ -2,7 +2,7 @@
 
 The step workload images install `syntara-plugin-contracts`, which provides the
 runtime APIs used by the step implementations and their `ContainerService` entrypoints.
-The shared `script-runtime`, `http-request`, and `aap-job-template` package
+The shared `script-runtime`, `http-request`, and `aap-job` package
 metadata declare contracts as direct runtime dependencies. The Python and Bash
 workload images package that shared runtime with their own manifests and pin
 contracts through `CONTRACTS_VERSION`. The aap-wf image installs its runtime

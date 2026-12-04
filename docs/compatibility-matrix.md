@@ -218,9 +218,9 @@ AO to persist.
 |---|---|
 | AO node type | `aap_job_template` |
 | AO activity today | launch/poll Controller in-process |
-| Plugin | `syntara` / `aap-job-template` / Action `aap-job-template` |
-| **Step identity** | `syntara.aap-job-template.aap-job-template` |
-| Local image | `localhost/syntara-node-aap-job-template:<tag>` |
+| Plugin | `syntara` / `aap-job` / Action `aap-job` |
+| **Step identity** | `syntara.aap-job.aap-job` |
+| Local image | `localhost/syntara-node-aap-job:<tag>` |
 | Integration / credential | `ansible_automation_platform` / `syntara.aap.auth` |
 | Runtime context | Host supplies selected `aapEndpoint`, `aapVerifySSL`, and optional `aapCACertificate` |
 | EP status | Plugin image is runnable; AO dispatch cutover remains separate |
@@ -235,14 +235,15 @@ AO to persist.
 | `artifacts` | object |
 | `created`, `started`, `finished` | string |
 
-The container launches and polls Controller directly. It returns completed
-business output for `successful` jobs and fails the step for other terminal job
-statuses. AAP credentials are exchanged over the SDK credential callback.
+The container launches and polls Controller directly. After launch, it reports
+`job_id` and `job_url` as a partial result, then returns completed business
+output for `successful` jobs and fails the step for other terminal job statuses.
+AAP credentials are exchanged over the SDK credential callback.
 
 <!-- Machine-readable output freeze. -->
 ```yaml
 output_freeze:
-  plugin: aap-job-template
+  plugin: aap-job
   required: [job_id, job_url, job_status, artifacts, created, started, finished]
   optional: []
   types:
