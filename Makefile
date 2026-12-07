@@ -161,6 +161,12 @@ sync-aap-wf-build-requirements:
 		--generate-hashes -o aap-wf/requirements-build.txt \
 		aap-wf/requirements-konflux.txt
 
+.PHONY: sync-aap-job-requirements
+sync-aap-job-requirements:
+	$(UV) export --locked --offline --package syntara-node-aap-job --no-dev \
+		--no-emit-workspace --no-annotate \
+		--output-file aap-job/requirements-konflux.txt
+
 .PHONY: sync-http-build-requirements
 sync-http-build-requirements:
 	uvx --python 3.12 --from pybuild-deps==$(PYBUILD_DEPS_VERSION) pybuild-deps compile \

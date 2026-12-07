@@ -202,14 +202,7 @@ async def _organization_id(
         raise AAPExecutionError("AAP returned an invalid organization ID.") from exc
 
 
-async def _resolve_labels(
-    client: httpx.AsyncClient,
-    labels: list[str],
-    config: AAPJobTemplateInput,
-    base_url: str,
-    headers: dict[str, str],
-    basic_auth: httpx.BasicAuth | None,
-) -> list[int]:
+def _validate_labels(labels: list[str]) -> None:
     if len(labels) > _MAX_LABELS:
         raise AAPExecutionError(f"Cannot process more than {_MAX_LABELS} labels per job.")
     for label in labels:
@@ -224,6 +217,14 @@ async def _resolve_labels(
                 "underscores, or hyphens."
             )
 
+
+async def _label_organization_id(
+    client: httpx.AsyncClient,
+    config: AAPJobTemplateInput,
+    base_url: str,
+    headers: dict[str, str],
+    basic_auth: httpx.BasicAuth | None,
+) -> int:
     org_id = config.organization_id
     if org_id is None and config.organization_name:
         org_id = await _organization_id(
@@ -237,67 +238,107 @@ async def _resolve_labels(
         raise AAPExecutionError(
             "organization_id or organization_name is required to resolve labels."
         )
+    return org_id
 
-    label_ids: list[int] = []
-    url = f"{base_url}/api/controller/v2/labels/"
-    for label in labels:
-        response = await _request(
-            client,
-            "GET",
+
+async def _lookup_label_id(
+    client: httpx.AsyncClient,
+    label: str,
+    organization_id: int,
+    url: str,
+    headers: dict[str, str],
+    basic_auth: httpx.BasicAuth | None,
+    *,
+    operation: str = "label lookup",
+) -> int | None:
+    response = await _request(
+        client,
+        "GET",
+        url,
+        headers=headers,
+        basic_auth=basic_auth,
+        operation=operation,
+        params={"name": label, "page_size": "200"},
+    )
+    results = [
+        item
+        for item in response.json().get("results", [])
+        if item.get("organization") == organization_id
+    ]
+    return int(results[0]["id"]) if results else None
+
+
+async def _create_label(
+    client: httpx.AsyncClient,
+    label: str,
+    organization_id: int,
+    url: str,
+    headers: dict[str, str],
+    basic_auth: httpx.BasicAuth | None,
+) -> int:
+    try:
+        response = await client.post(
             url,
+            json={"name": label, "organization": organization_id},
             headers=headers,
-            basic_auth=basic_auth,
-            operation="label lookup",
-            params={"name": label, "page_size": "200"},
+            auth=basic_auth or httpx.USE_CLIENT_DEFAULT,
         )
-        results = [
-            item
-            for item in response.json().get("results", [])
-            if item.get("organization") == org_id
-        ]
-        if results:
-            label_ids.append(int(results[0]["id"]))
-            continue
-
-        try:
-            response = await client.post(
+        if response.status_code == 409:
+            label_id = await _lookup_label_id(
+                client,
+                label,
+                organization_id,
                 url,
-                json={"name": label, "organization": org_id},
-                headers=headers,
-                auth=basic_auth or httpx.USE_CLIENT_DEFAULT,
+                headers,
+                basic_auth,
+                operation="label lookup after conflict",
             )
-            if response.status_code == 409:
-                retry = await _request(
-                    client,
-                    "GET",
-                    url,
-                    headers=headers,
-                    basic_auth=basic_auth,
-                    operation="label lookup after conflict",
-                    params={"name": label, "page_size": "200"},
-                )
-                results = [
-                    item
-                    for item in retry.json().get("results", [])
-                    if item.get("organization") == org_id
-                ]
-                if results:
-                    label_ids.append(int(results[0]["id"]))
-                    continue
+            if label_id is None:
                 raise AAPExecutionError(
                     f"AAP label '{label}' was not found after a concurrent creation."
                 )
-            if response.is_error:
-                raise _status_error(response, "label creation")
-            label_ids.append(int(response.json()["id"]))
-        except httpx.TimeoutException as exc:
-            raise AAPExecutionError("AAP label creation timed out.") from exc
-        except httpx.HTTPError as exc:
-            raise AAPExecutionError(
-                f"AAP label creation could not connect ({type(exc).__name__})."
-            ) from exc
-        except (KeyError, TypeError, ValueError) as exc:
-            raise AAPExecutionError("AAP returned an invalid label creation response.") from exc
+            return label_id
+        if response.is_error:
+            raise _status_error(response, "label creation")
+        return int(response.json()["id"])
+    except httpx.TimeoutException as exc:
+        raise AAPExecutionError("AAP label creation timed out.") from exc
+    except httpx.HTTPError as exc:
+        raise AAPExecutionError(
+            f"AAP label creation could not connect ({type(exc).__name__})."
+        ) from exc
+    except (KeyError, TypeError, ValueError) as exc:
+        raise AAPExecutionError("AAP returned an invalid label creation response.") from exc
+
+
+async def _resolve_label_id(
+    client: httpx.AsyncClient,
+    label: str,
+    organization_id: int,
+    url: str,
+    headers: dict[str, str],
+    basic_auth: httpx.BasicAuth | None,
+) -> int:
+    label_id = await _lookup_label_id(client, label, organization_id, url, headers, basic_auth)
+    if label_id is not None:
+        return label_id
+    return await _create_label(client, label, organization_id, url, headers, basic_auth)
+
+
+async def _resolve_labels(
+    client: httpx.AsyncClient,
+    labels: list[str],
+    config: AAPJobTemplateInput,
+    base_url: str,
+    headers: dict[str, str],
+    basic_auth: httpx.BasicAuth | None,
+) -> list[int]:
+    _validate_labels(labels)
+    org_id = await _label_organization_id(client, config, base_url, headers, basic_auth)
+    url = f"{base_url}/api/controller/v2/labels/"
+    label_ids = []
+    for label in labels:
+        label_ids.append(await _resolve_label_id(client, label, org_id, url, headers, basic_auth))
     return label_ids
 
 
@@ -367,9 +408,7 @@ async def _launch_job(
     )
     for input_name, api_name in fields:
         value = getattr(config, input_name)
-        if input_name == "verbosity":
-            body[api_name] = value
-        elif value:
+        if input_name == "verbosity" or value:
             body[api_name] = value
     if config.labels:
         body["labels"] = await _resolve_labels(
@@ -410,49 +449,18 @@ async def _poll_job(
     status_url = f"{base_url}/api/controller/v2/jobs/{job_id}/"
     consecutive_errors = 0
     last_error: AAPExecutionError | None = None
-    poll_interval_value = 5
-
     while True:
-        if cancellation is not None and cancellation.is_set():
-            try:
-                await client.post(
-                    f"{base_url}/api/controller/v2/jobs/{job_id}/cancel/",
-                    headers=headers,
-                    auth=basic_auth or httpx.USE_CLIENT_DEFAULT,
-                )
-            except httpx.HTTPError:
-                pass
-            raise AAPCancelledError("AAP job execution was cancelled.")
-        elapsed = time.monotonic() - started
-        if elapsed >= config.timeout_seconds:
-            if last_error is not None:
-                raise AAPTimeoutError(
-                    f"AAP job {job_id} was launched but polling failed repeatedly until timeout "
-                    f"({config.timeout_seconds}s)."
-                ) from last_error
-            raise AAPTimeoutError(
-                f"AAP job {job_id} timed out after {config.timeout_seconds} seconds."
-            )
-
+        await _raise_if_cancelled(client, job_id, base_url, headers, basic_auth, cancellation)
+        _raise_if_poll_timed_out(job_id, config, started, last_error)
         try:
-            response = await _request(
+            data, is_terminal = await _read_job_status(
                 client,
-                "GET",
+                job_id,
                 status_url,
                 headers=headers,
                 basic_auth=basic_auth,
-                operation=f"job {job_id} status poll",
-                retryable_network_error=True,
             )
-            data = response.json()
-            if not isinstance(data, dict):
-                raise AAPExecutionError(
-                    f"AAP returned an invalid status response for job {job_id}."
-                )
-            status = data["status"]
-            if not isinstance(status, str):
-                raise AAPExecutionError(f"AAP returned an invalid status for job {job_id}.")
-            if status.lower() in _TERMINAL_STATUSES:
+            if is_terminal:
                 return data
             consecutive_errors = 0
             last_error = None
@@ -466,20 +474,89 @@ async def _poll_job(
                     f"AAP job {job_id} launched successfully but status polling failed "
                     f"{consecutive_errors} consecutive times."
                 ) from exc
-        except (ValueError, KeyError, TypeError) as exc:
-            raise AAPExecutionError(
-                f"AAP returned an invalid status response for job {job_id}."
-            ) from exc
+        await _wait_for_next_poll(config, started, cancellation)
 
-        # Poll in short intervals so cancellation is observed promptly.
-        wait_until = min(poll_interval_value, config.timeout_seconds - (time.monotonic() - started))
-        waited = 0.0
-        while waited < wait_until:
-            if cancellation is not None and cancellation.is_set():
-                break
-            interval = min(0.25, wait_until - waited)
-            await asyncio.sleep(interval)
-            waited += interval
+
+async def _raise_if_cancelled(
+    client: httpx.AsyncClient,
+    job_id: int,
+    base_url: str,
+    headers: dict[str, str],
+    basic_auth: httpx.BasicAuth | None,
+    cancellation: Event | None,
+) -> None:
+    if cancellation is None or not cancellation.is_set():
+        return
+    try:
+        await client.post(
+            f"{base_url}/api/controller/v2/jobs/{job_id}/cancel/",
+            headers=headers,
+            auth=basic_auth or httpx.USE_CLIENT_DEFAULT,
+        )
+    except httpx.HTTPError:
+        pass
+    raise AAPCancelledError("AAP job execution was cancelled.")
+
+
+def _raise_if_poll_timed_out(
+    job_id: int,
+    config: AAPJobTemplateInput,
+    started: float,
+    last_error: AAPExecutionError | None,
+) -> None:
+    if time.monotonic() - started < config.timeout_seconds:
+        return
+    if last_error is not None:
+        raise AAPTimeoutError(
+            f"AAP job {job_id} was launched but polling failed repeatedly until timeout "
+            f"({config.timeout_seconds}s)."
+        ) from last_error
+    raise AAPTimeoutError(f"AAP job {job_id} timed out after {config.timeout_seconds} seconds.")
+
+
+async def _read_job_status(
+    client: httpx.AsyncClient,
+    job_id: int,
+    status_url: str,
+    headers: dict[str, str],
+    basic_auth: httpx.BasicAuth | None,
+) -> tuple[dict[str, Any], bool]:
+    response = await _request(
+        client,
+        "GET",
+        status_url,
+        headers=headers,
+        basic_auth=basic_auth,
+        operation=f"job {job_id} status poll",
+        retryable_network_error=True,
+    )
+    try:
+        data = response.json()
+        if not isinstance(data, dict):
+            raise AAPExecutionError(f"AAP returned an invalid status response for job {job_id}.")
+        status = data["status"]
+        if not isinstance(status, str):
+            raise AAPExecutionError(f"AAP returned an invalid status for job {job_id}.")
+    except (ValueError, KeyError, TypeError) as exc:
+        raise AAPExecutionError(
+            f"AAP returned an invalid status response for job {job_id}."
+        ) from exc
+    return data, status.lower() in _TERMINAL_STATUSES
+
+
+async def _wait_for_next_poll(
+    config: AAPJobTemplateInput,
+    started: float,
+    cancellation: Event | None,
+) -> None:
+    # Poll in short intervals so cancellation is observed promptly.
+    remaining = config.timeout_seconds - (time.monotonic() - started)
+    wait_until = min(5, remaining)
+    waited = 0.0
+    while waited < wait_until and not (cancellation and cancellation.is_set()):
+        interval = min(0.25, wait_until - waited)
+        await asyncio.sleep(interval)
+        waited += interval
 
 
 async def _execute(
