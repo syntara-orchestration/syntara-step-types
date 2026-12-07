@@ -858,6 +858,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "syntara-plugin-contracts" },
+    { name = "syntara-runtime-server" },
 ]
 
 [package.metadata]
@@ -866,6 +867,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.10" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "syntara-plugin-contracts", specifier = ">=0.1.0a8" },
+    { name = "syntara-runtime-server", editable = "runtime-common" },
 ]
 
 [[package]]

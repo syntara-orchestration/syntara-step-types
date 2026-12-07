@@ -1,27 +1,91 @@
-FROM python:3.12-slim AS base
+# Red Hat UBI base per the Konflux allowed registries;
+# mirrors the shared workload builder/venv pattern.
+FROM registry.access.redhat.com/ubi9/python-312:9.9 AS builder
 
-FROM base AS builder
+USER 0
 WORKDIR /app
-COPY aap-job/requirements-konflux.txt /app/requirements-konflux.txt
-RUN python -m venv /app/.venv \
-    && /app/.venv/bin/python -m pip install \
-        --only-binary=:all: \
-        --require-hashes \
-        --no-deps \
-        --no-cache-dir \
-        --disable-pip-version-check \
-        --requirement /app/requirements-konflux.txt
 
-FROM base
-WORKDIR /app
-COPY --from=builder /app/.venv /app/.venv
+# Runtime closure exported from uv.lock. Regenerate with the command in the file header.
+# requirements-build.txt is fetched by Konflux so pip's build isolation can resolve
+# the sdists' build backends offline.
+COPY aap-job/requirements-konflux.txt /tmp/requirements.txt
+
+RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
+        yum install -y gcc gcc-c++ make python3.12-devel rust-toolset \
+            && yum clean all; \
+    fi \
+    && python3.12 -m venv /app/.venv \
+    && if [ -n "${PIP_FIND_LINKS:-}" ]; then \
+        /app/.venv/bin/python -m pip install \
+            --no-index \
+            --find-links "${PIP_FIND_LINKS}" \
+            --no-binary=:all: \
+            --require-hashes \
+            --no-deps \
+            --no-cache-dir \
+            --disable-pip-version-check \
+            --requirement /tmp/requirements.txt; \
+    else \
+        /app/.venv/bin/python -m pip install \
+            --only-binary=:all: \
+            --require-hashes \
+            --no-deps \
+            --no-cache-dir \
+            --disable-pip-version-check \
+            --requirement /tmp/requirements.txt; \
+    fi
+
+COPY aap-job/pyproject.toml /app/pyproject.toml
+COPY aap-job/manifest.yaml /app/manifest.yaml
 COPY aap-job/src /app/src
-COPY aap-job/manifest.yaml /app/src/syntara_node_aap_job/manifest.yaml
+
+# Build the package wheel with pip build isolation (the hatchling backend
+# resolves from the hermeto cache in hermetic builds, from PyPI locally),
+# then install it into the runtime venv with --no-deps so pip cannot resolve
+# a newer dependency than the lockfile.
+RUN /app/.venv/bin/python -m pip wheel --no-cache-dir --no-deps \
+        --wheel-dir /tmp/wheels . \
+    && /app/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
+        --no-deps /tmp/wheels/*.whl \
+    && rm -rf /tmp/requirements.txt /tmp/wheels
+
+FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9 AS runtime
+
+USER 0
+WORKDIR /app
+
+COPY --from=builder /app/.venv /app/.venv
+COPY runtime-common/src/syntara_runtime_server /app/src/syntara_runtime_server
 COPY aap-job/runtime.json /etc/syntara/runtime.json
-USER 65532:65532
-EXPOSE 50051
-ENV PATH="/app/.venv/bin:$PATH" \
+# Conforma/Enterprise Contract requires the license in the image.
+COPY LICENSE /licenses/LICENSE
+ARG PRODUCT_VERSION="2026.8"
+ARG RELEASE="1"
+ARG SOURCE_COMMIT=""
+ENV DESCRIPTION="AAP Job step for Red Hat Ansible Automation Orchestrator" \
+    container=oci \
+    PATH="/app/.venv/bin:$PATH" \
     PYTHONPATH="/app/src" \
     SYNTARA_RUNTIME_CONFIG=/etc/syntara/runtime.json \
-    SYNTARA_RUNTIME_GRPC_ADDRESS=0.0.0.0:50051
-ENTRYPOINT ["python", "-m", "syntara_node_aap_job"]
+    SYNTARA_RUNTIME_GRPC_ADDRESS=0.0.0.0:50051 \
+    SYNTARA_RUNTIME_GRPC_TLS_CERT=/run/secrets/runtime-grpc/server.crt \
+    SYNTARA_RUNTIME_GRPC_TLS_KEY=/run/secrets/runtime-grpc/server.key \
+    SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA=/run/secrets/runtime-grpc/client-ca.crt
+LABEL com.redhat.component="ansible-automation-orchestrator-aap-job-container" \
+      name="ansible-automation-platform/ao-aap-job-rhel9" \
+      version="${PRODUCT_VERSION}" \
+      release="${RELEASE}" \
+      cpe="cpe:/a:redhat:ansible_automation_orchestrator:${PRODUCT_VERSION}::el9" \
+      summary="${DESCRIPTION}" \
+      io.openshift.tags="automation,ansible,orchestrator,aap" \
+      io.k8s.display-name="Ansible Automation Orchestrator AAP Job" \
+      io.k8s.description="${DESCRIPTION}" \
+      maintainer="Ansible Automation Platform Productization Team" \
+      description="${DESCRIPTION}" \
+      vendor="Red Hat, Inc." \
+      vcs-ref="${SOURCE_COMMIT}" \
+      org.opencontainers.image.version="${PRODUCT_VERSION}" \
+      org.opencontainers.image.revision="${SOURCE_COMMIT}"
+USER 65532:65532
+EXPOSE 50051
+ENTRYPOINT ["python3.12", "-m", "syntara_node_aap_job"]

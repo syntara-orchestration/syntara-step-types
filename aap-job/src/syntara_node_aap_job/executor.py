@@ -24,6 +24,12 @@ _MAX_LABELS = 100
 _MAX_LABEL_LENGTH = 512
 _LABEL_PATTERN = re.compile(r"^[a-zA-Z0-9 ._-]+$")
 _MAX_OUTPUT_BYTES = 1_048_576
+_RESOURCE_LABELS = {
+    "job_templates": "job template",
+    "inventories": "inventory",
+    "instance_groups": "instance group",
+    "organizations": "organization",
+}
 
 
 class AAPExecutionError(Exception):
@@ -147,11 +153,19 @@ async def _request(
     try:
         response = await client.request(method, url, headers=headers, auth=basic_auth, **kwargs)
     except httpx.TimeoutException as exc:
+        if operation == "job template launch":
+            raise AAPOutcomeUnknownError(
+                "AAP job launch timed out; the job may have been created."
+            ) from exc
         raise AAPExecutionError(
             f"AAP {operation} timed out.",
             retryable=retryable_network_error,
         ) from exc
     except httpx.HTTPError as exc:
+        if operation == "job template launch":
+            raise AAPOutcomeUnknownError(
+                "AAP job launch could not be confirmed; the job may have been created."
+            ) from exc
         raise AAPExecutionError(
             f"AAP {operation} could not connect ({type(exc).__name__}).",
             retryable=retryable_network_error,
@@ -159,6 +173,21 @@ async def _request(
     if response.is_error:
         raise _status_error(response, operation, retryable_status_codes)
     return response
+
+
+def _response_results(response: httpx.Response, resource: str) -> list[Mapping[str, Any]]:
+    """Return a validated Controller results array without leaking its payload."""
+    label = _RESOURCE_LABELS.get(resource, resource.replace("_", " "))
+    try:
+        payload = response.json()
+        if not isinstance(payload, Mapping):
+            raise TypeError
+        results = payload.get("results", [])
+        if not isinstance(results, list) or any(not isinstance(item, Mapping) for item in results):
+            raise TypeError
+        return results
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise AAPExecutionError(f"AAP returned an invalid {label} lookup response.") from exc
 
 
 async def _lookup_by_name(
@@ -179,16 +208,9 @@ async def _lookup_by_name(
         operation=f"{resource.replace('_', ' ')} lookup",
         params={"name": name, "organization__name": organization_name},
     )
-    try:
-        results = response.json().get("results", [])
-        if not isinstance(results, list):
-            raise TypeError
-    except (ValueError, AttributeError, TypeError) as exc:
-        raise AAPExecutionError(
-            f"AAP returned an invalid {resource.replace('_', ' ')} lookup response."
-        ) from exc
+    results = _response_results(response, resource)
+    label = _RESOURCE_LABELS.get(resource, resource.replace("_", " "))
     if len(results) != 1:
-        label = resource.replace("_", " ").removesuffix("s")
         if not results:
             raise AAPExecutionError(
                 f"{label.capitalize()} '{name}' was not found in organization "
@@ -199,7 +221,7 @@ async def _lookup_by_name(
         )
     try:
         return int(results[0]["id"])
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
         raise AAPExecutionError(
             f"AAP returned an invalid ID for {resource.replace('_', ' ')} '{name}'."
         ) from exc
@@ -221,12 +243,12 @@ async def _organization_id(
         operation="organization lookup",
         params={"name": name},
     )
-    results = response.json().get("results", [])
+    results = _response_results(response, "organizations")
     if not results:
         raise AAPExecutionError(f"Organization '{name}' was not found.")
     try:
         return int(results[0]["id"])
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
         raise AAPExecutionError("AAP returned an invalid organization ID.") from exc
 
 
@@ -290,10 +312,15 @@ async def _lookup_label_id(
     )
     results = [
         item
-        for item in response.json().get("results", [])
+        for item in _response_results(response, "labels")
         if item.get("organization") == organization_id
     ]
-    return int(results[0]["id"]) if results else None
+    if not results:
+        return None
+    try:
+        return int(results[0]["id"])
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise AAPExecutionError("AAP returned an invalid label ID.") from exc
 
 
 async def _create_label(
@@ -463,7 +490,9 @@ async def _launch_job(
     try:
         job_id = int(response.json()["id"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise AAPExecutionError("AAP returned an invalid job launch response.") from exc
+        raise AAPOutcomeUnknownError(
+            "AAP accepted the job launch but returned an invalid response; the job may be running."
+        ) from exc
     return job_id, template_id
 
 
@@ -501,9 +530,9 @@ async def _poll_job(
             consecutive_errors += 1
             last_error = exc
             if consecutive_errors >= 5:
-                raise AAPExecutionError(
-                    f"AAP job {job_id} launched successfully but status polling failed "
-                    f"{consecutive_errors} consecutive times."
+                raise AAPOutcomeUnknownError(
+                    f"AAP job {job_id} was launched, but its outcome is unknown after "
+                    f"{consecutive_errors} consecutive status polling failures."
                 ) from exc
         await _wait_for_next_poll(config, started, cancellation)
 

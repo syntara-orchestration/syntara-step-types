@@ -44,6 +44,13 @@ Controller job when its SDK invocation is cancelled. HTTP and authentication
 errors are reported without logging credential values or Controller response
 bodies.
 
+The workload uses the shared runtime server and requires the per-attempt mTLS
+files mounted by the Execution Plane. The server reads their paths from
+`SYNTARA_RUNTIME_GRPC_TLS_CERT`, `SYNTARA_RUNTIME_GRPC_TLS_KEY`, and
+`SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA`; it does not fall back to plaintext gRPC.
+See [`docs/runtime.md`](../docs/runtime.md#connections-and-tls) for the runtime
+connection contract.
+
 HTTP 401 and 403 responses map to authentication and authorization failures.
 Ambiguous 5xx responses to the launch request report `UNKNOWN` and are not
 retried, since AAP may already have created the job. Explicit launch throttling

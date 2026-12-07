@@ -30,6 +30,10 @@ spec:
           type: integer
           minimum: 1
           description: AAP organization ID, used for label resolution.
+        organization_id:
+          type: integer
+          minimum: 1
+          description: AAP organization ID, used for label resolution.
         organization_name:
           type: string
           description: Required for name-based template, inventory, instance group, or label lookup.

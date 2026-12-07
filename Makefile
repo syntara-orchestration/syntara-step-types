@@ -167,6 +167,12 @@ sync-aap-job-requirements:
 		--no-emit-workspace --no-annotate \
 		--output-file aap-job/requirements-konflux.txt
 
+.PHONY: sync-aap-job-build-requirements
+sync-aap-job-build-requirements:
+	uvx --python 3.12 --from pybuild-deps==$(PYBUILD_DEPS_VERSION) pybuild-deps compile \
+		--generate-hashes -o aap-job/requirements-build.txt \
+		aap-job/requirements-konflux.txt
+
 .PHONY: sync-http-build-requirements
 sync-http-build-requirements:
 	uvx --python 3.12 --from pybuild-deps==$(PYBUILD_DEPS_VERSION) pybuild-deps compile \

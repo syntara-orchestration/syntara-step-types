@@ -14,6 +14,8 @@ metadata:
         x.startsWith("aap-job/") ||
         x == "pyproject.toml" ||
         x == "uv.lock" ||
+        x == "rpms.in.yaml" ||
+        x == "rpms.lock.yaml" ||
         ".tekton/ao-aap-job-devel-push.yaml".pathChanged())
   creationTimestamp: null
   labels:
@@ -35,13 +37,18 @@ spec:
     - name: path-context
       value: .
     - name: build-args
-      value: []
+      value:
+        - PRODUCT_VERSION=2026.8
+        - RELEASE=1
+        - SOURCE_COMMIT={{revision}}
     - name: build-platforms
       value:
         - linux-c4xlarge/amd64
         - linux-c4xlarge/arm64
     - name: hermetic
-      value: 'false'
+      value: 'true'
+    - name: prefetch-input
+      value: '[{"type": "pip", "path": "aap-job", "requirements_files": ["requirements-konflux.txt"], "requirements_build_files": ["requirements-build.txt"]}, {"type": "rpm", "path": "."}]'
   pipelineRef:
     params:
       - name: name
