@@ -8,15 +8,18 @@ from syntara_plugin.runtime import (
     ActionStep,
     ContainerInvocationError,
     ErrorCategory,
+    ErrorCode,
     ExecutionContext,
-    FailureCode,
     StepFailure,
 )
 
 from ._models import AAPJobTemplateInput, AAPJobTemplateOutput
 from .executor import (
+    AAPAuthenticationError,
+    AAPAuthorizationError,
     AAPCancelledError,
     AAPExecutionError,
+    AAPOutcomeUnknownError,
     AAPPolicyError,
     AAPTimeoutError,
     execute_aap_job_template,
@@ -36,7 +39,7 @@ class AAPJobTemplateStep(ActionStep[AAPJobTemplateInput, AAPJobTemplateOutput]):
                 1,
                 "Server busy: too many concurrent AAP executions",
                 "Server busy: too many concurrent AAP executions",
-                code=FailureCode.UPSTREAM_TRANSIENT.value,
+                code=ErrorCode.DEPENDENCY_FAILED.value,
                 category=ErrorCategory.DEPENDENCY,
                 retryable=True,
             )
@@ -61,27 +64,49 @@ class AAPJobTemplateStep(ActionStep[AAPJobTemplateInput, AAPJobTemplateOutput]):
             except AAPExecutionError as exc:
                 if isinstance(exc, AAPCancelledError):
                     code, category, retryable = (
-                        FailureCode.CANCELLED,
+                        ErrorCode.CANCELLED,
                         ErrorCategory.CANCELLED,
                         False,
                     )
                 elif isinstance(exc, AAPTimeoutError):
-                    code, category, retryable = FailureCode.TIMEOUT, ErrorCategory.TIMEOUT, False
+                    code, category, retryable = (
+                        ErrorCode.TIMEOUT_EXCEEDED,
+                        ErrorCategory.TIMEOUT,
+                        False,
+                    )
                 elif isinstance(exc, AAPPolicyError):
                     code, category, retryable = (
-                        FailureCode.POLICY_DENIED,
+                        ErrorCode.POLICY_DENIED,
                         ErrorCategory.POLICY,
+                        False,
+                    )
+                elif isinstance(exc, AAPAuthenticationError):
+                    code, category, retryable = (
+                        ErrorCode.AUTHENTICATION_FAILED,
+                        ErrorCategory.AUTHENTICATION,
+                        False,
+                    )
+                elif isinstance(exc, AAPAuthorizationError):
+                    code, category, retryable = (
+                        ErrorCode.AUTHORIZATION_FAILED,
+                        ErrorCategory.AUTHORIZATION,
+                        False,
+                    )
+                elif isinstance(exc, AAPOutcomeUnknownError):
+                    code, category, retryable = (
+                        ErrorCode.UNKNOWN,
+                        ErrorCategory.UNKNOWN,
                         False,
                     )
                 elif exc.retryable:
                     code, category, retryable = (
-                        FailureCode.UPSTREAM_TRANSIENT,
+                        ErrorCode.DEPENDENCY_FAILED,
                         ErrorCategory.DEPENDENCY,
                         True,
                     )
                 else:
                     code, category, retryable = (
-                        FailureCode.REMOTE_REJECTED,
+                        ErrorCode.BUSINESS_RULE_FAILED,
                         ErrorCategory.BUSINESS,
                         False,
                     )

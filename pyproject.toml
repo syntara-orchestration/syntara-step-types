@@ -35,7 +35,13 @@ syntara-runtime-server = { workspace = true }
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["script-runtime/tests", "http-request/tests", "aap-wf/tests", "tests"]
+testpaths = [
+    "script-runtime/tests",
+    "http-request/tests",
+    "aap-wf/tests",
+    "aap-job/tests",
+    "tests",
+]
 addopts = "--import-mode=importlib"
 markers = [
     "integration: integration tests requiring container runtime (deselect with '-m \"not integration\"')",

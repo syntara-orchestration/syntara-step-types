@@ -44,6 +44,12 @@ Controller job when its SDK invocation is cancelled. HTTP and authentication
 errors are reported without logging credential values or Controller response
 bodies.
 
+HTTP 401 and 403 responses map to authentication and authorization failures.
+Ambiguous 5xx responses to the launch request report `UNKNOWN` and are not
+retried, since AAP may already have created the job. Explicit launch throttling
+(HTTP 429) remains retryable; transient status-poll failures are retried while
+the polling timeout remains.
+
 After AAP accepts the launch, the step emits one best-effort partial result
 with `job_id` and `job_url`, marked as the last partial update, before it starts
 polling. This is non-terminal; the step still completes only after the

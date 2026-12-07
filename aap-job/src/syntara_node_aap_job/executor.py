@@ -17,6 +17,8 @@ import httpx
 from ._models import AAPJobTemplateInput, AAPJobTemplateOutput
 
 _RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+_RETRYABLE_LAUNCH_STATUS = frozenset({429})
+_AMBIGUOUS_LAUNCH_STATUS = frozenset({500, 502, 503, 504})
 _TERMINAL_STATUSES = frozenset({"successful", "failed", "error", "canceled"})
 _MAX_LABELS = 100
 _MAX_LABEL_LENGTH = 512
@@ -42,6 +44,18 @@ class AAPTimeoutError(AAPExecutionError):
 
 class AAPPolicyError(AAPExecutionError):
     """Raised when trusted connection or credential metadata is invalid."""
+
+
+class AAPAuthenticationError(AAPExecutionError):
+    """Raised when AAP rejects the configured authentication credentials."""
+
+
+class AAPAuthorizationError(AAPExecutionError):
+    """Raised when the authenticated AAP user lacks permission for an operation."""
+
+
+class AAPOutcomeUnknownError(AAPExecutionError):
+    """Raised when AAP may have accepted a launch but its outcome is ambiguous."""
 
 
 def _endpoint_and_tls(context_values: Mapping[str, Any]) -> tuple[str, bool | ssl.SSLContext]:
@@ -97,11 +111,24 @@ def _auth(credential: dict[str, Any]) -> tuple[dict[str, str], httpx.BasicAuth |
     raise AAPPolicyError("The configured AAP credential has no usable authentication fields.")
 
 
-def _status_error(response: httpx.Response, operation: str) -> AAPExecutionError:
+def _status_error(
+    response: httpx.Response,
+    operation: str,
+    retryable_status_codes: frozenset[int] = _RETRYABLE_STATUS,
+) -> AAPExecutionError:
     code = response.status_code
+    message = f"AAP {operation} failed with HTTP {code}."
+    if code == 401:
+        return AAPAuthenticationError(message)
+    if code == 403:
+        return AAPAuthorizationError(message)
+    if operation == "job template launch" and code in _AMBIGUOUS_LAUNCH_STATUS:
+        return AAPOutcomeUnknownError(
+            "AAP returned an ambiguous response to the job launch; the job may have been created."
+        )
     return AAPExecutionError(
-        f"AAP {operation} failed with HTTP {code}.",
-        retryable=code in _RETRYABLE_STATUS,
+        message,
+        retryable=code in retryable_status_codes,
     )
 
 
@@ -114,6 +141,7 @@ async def _request(
     basic_auth: httpx.BasicAuth | None,
     operation: str,
     retryable_network_error: bool = False,
+    retryable_status_codes: frozenset[int] = _RETRYABLE_STATUS,
     **kwargs: Any,
 ) -> httpx.Response:
     try:
@@ -129,7 +157,7 @@ async def _request(
             retryable=retryable_network_error,
         ) from exc
     if response.is_error:
-        raise _status_error(response, operation)
+        raise _status_error(response, operation, retryable_status_codes)
     return response
 
 
@@ -427,6 +455,9 @@ async def _launch_job(
         headers=headers,
         basic_auth=basic_auth,
         operation="job template launch",
+        # A 429 is an explicit throttle response; 5xx responses may arrive
+        # after AAP accepted the launch, so they must never trigger a retry.
+        retryable_status_codes=_RETRYABLE_LAUNCH_STATUS,
         json=body,
     )
     try:
@@ -569,13 +600,15 @@ async def _execute(
     base_url, verify = _endpoint_and_tls(context_values)
     headers, basic_auth = _auth(credential)
     timeout = httpx.Timeout(30.0, connect=10.0)
-    started = time.monotonic()
     try:
         async with httpx.AsyncClient(verify=verify, timeout=timeout) as client:
             job_id, _template_id = await _launch_job(client, config, base_url, headers, basic_auth)
             job_url = f"{base_url}/execution/jobs/playbook/{job_id}/output"
             if partial_result_reporter is not None:
                 partial_result_reporter({"job_id": job_id, "job_url": job_url})
+            # timeout_seconds describes observation time only. Resource lookup,
+            # launch latency, and partial-result delivery do not consume it.
+            polling_started = time.monotonic()
             job_data = await _poll_job(
                 client,
                 job_id,
@@ -584,7 +617,7 @@ async def _execute(
                 headers,
                 basic_auth,
                 cancellation,
-                started,
+                polling_started,
             )
     except AAPExecutionError:
         raise
