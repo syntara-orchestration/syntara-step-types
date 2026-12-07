@@ -34,7 +34,7 @@ import logging
 import re
 import ssl
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from threading import Event
 from time import monotonic
 from typing import Any
@@ -788,7 +788,10 @@ def _result_from_job_data(job_data: dict[str, Any], job_id: int, base_url: str) 
 
 
 async def _execute(
-    inputs: AapWfInput, connection: AapResolvedAuth, cancellation: Event | None
+    inputs: AapWfInput,
+    connection: AapResolvedAuth,
+    cancellation: Event | None,
+    partial_result_reporter: Callable[[Mapping[str, Any]], None] | None,
 ) -> AapWfOutput:
     verify = _http_verify(connection)
     # The budget covers resolution, launch, and observation from the start of
@@ -800,6 +803,13 @@ async def _execute(
     async with httpx.AsyncClient(verify=verify, timeout=HTTP_TIMEOUT, trust_env=False) as client:
         aap = _AapClient(client, connection, deadline)
         job_id, _template_id = await _launch(aap, inputs, cancellation, deadline)
+        if partial_result_reporter is not None:
+            partial_result_reporter(
+                {
+                    "workflow_job_id": job_id,
+                    "workflow_job_url": build_workflow_job_url(connection.base_url, job_id),
+                }
+            )
         if monotonic() >= deadline:
             # The launch completed but consumed the whole budget: report the
             # known job id as an uncertain outcome rather than silently
@@ -818,6 +828,8 @@ def execute_aap_wf(
     inputs: AapWfInput,
     connection: AapResolvedAuth,
     cancellation: Event | None = None,
+    *,
+    partial_result_reporter: Callable[[Mapping[str, Any]], None] | None = None,
 ) -> AapWfOutput:
     """Run the async AAP workflow operation from the synchronous SDK hook."""
     if cancellation is not None and cancellation.is_set():
@@ -826,4 +838,4 @@ def execute_aap_wf(
             "The AAP workflow step was cancelled before starting.",
             outcome="not_started",
         )
-    return asyncio.run(_execute(inputs, connection, cancellation))
+    return asyncio.run(_execute(inputs, connection, cancellation, partial_result_reporter))

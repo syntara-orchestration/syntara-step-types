@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 from threading import Event, Thread
 
@@ -305,9 +306,22 @@ class TestResolveAapConnection:
 
 class TestAapWfStepRun:
     @respx.mock
-    def test_run_executes_the_workflow_end_to_end(self) -> None:
+    def test_run_reports_partial_result_for_launched_workflow(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         step = AapWfStep()
         context = _credential_context({"token": "secret-token"})
+        partial_results: list[tuple[Mapping[str, object], bool]] = []
+
+        def _report_partial_result(
+            _context: ExecutionContext,
+            data: Mapping[str, object],
+            *,
+            is_last: bool = False,
+        ) -> None:
+            partial_results.append((data, is_last))
+
+        monkeypatch.setattr(ExecutionContext, "report_partial_result", _report_partial_result)
         respx.post(
             "https://aap.example.com/api/controller/v2/workflow_job_templates/42/launch/"
         ).mock(return_value=httpx.Response(201, json={"id": 7}))
@@ -327,6 +341,15 @@ class TestAapWfStepRun:
         output = step.run(AapWfInput(workflow_job_template_id=42), context)
         assert output.status == "completed"
         assert output.workflow_job_id == 7
+        assert partial_results == [
+            (
+                {
+                    "workflow_job_id": 7,
+                    "workflow_job_url": "https://aap.example.com/execution/jobs/workflow/7/output",
+                },
+                True,
+            )
+        ]
 
     def test_missing_endpoint_fails_before_credential_access(self) -> None:
         step = AapWfStep()
