@@ -806,6 +806,7 @@ async def _execute(
         if partial_result_reporter is not None:
             partial_result_reporter(
                 {
+                    "status": "running",
                     "workflow_job_id": job_id,
                     "workflow_job_url": build_workflow_job_url(connection.base_url, job_id),
                 }

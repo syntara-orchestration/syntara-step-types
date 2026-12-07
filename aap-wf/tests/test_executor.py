@@ -102,6 +102,7 @@ def test_partial_result_is_reported_after_launch_before_polling(
         (
             "partial",
             {
+                "status": "running",
                 "workflow_job_id": 7,
                 "workflow_job_url": f"{BASE}/execution/jobs/workflow/7/output",
             },

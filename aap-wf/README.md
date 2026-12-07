@@ -67,13 +67,15 @@ before touching the credential; all AAP requests target that endpoint only.
 
 ## Outputs
 
-Preserves the in-process adapter's discriminated union on `status`
-(Completed/Failed):
+Terminal results preserve the in-process adapter's discriminated union on
+`status` (Completed/Failed). While the step waits for AAP, it reports one
+partial result with `status: "running"`, `workflow_job_id`, and
+`workflow_job_url`; this is not a terminal step result.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `status` | `"completed"` \| `"failed"` | Result branch |
-| `workflow_job_id` | integer | AAP workflow job ID (required on both branches) |
+| `status` | `"running"` partial, `"completed"` or `"failed"` terminal | Result branch |
+| `workflow_job_id` | integer | AAP workflow job ID (present in partial and terminal results) |
 | `workflow_job_url` | string | URL to view the workflow job in the AAP UI — derived from the integration endpoint as `{base_url}/execution/jobs/workflow/{job_id}/output`, the same formula as the in-process adapter (not taken from the AAP response) |
 | `workflow_job_status` | string | Workflow job status (successful, failed, etc.) |
 | `artifacts` | object | Artifacts recorded on the workflow job |

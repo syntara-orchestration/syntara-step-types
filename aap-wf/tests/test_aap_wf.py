@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from threading import Event, Thread
+from typing import Any
 
 import httpx
 import pytest
@@ -41,7 +42,11 @@ _VALID_RUNTIME_CONTEXT = {
 }
 
 
-def _credential_context(document: dict, runtime_context: dict | None = None) -> ExecutionContext:
+def _credential_context(
+    document: dict[str, Any],
+    runtime_context: dict[str, Any] | None = None,
+    partial_result_reporter: Callable[[Mapping[str, Any], bool], None] | None = None,
+) -> ExecutionContext:
     """Build an ExecutionContext whose syntara.aap.credential resolves to ``document``."""
     provider: CallbackCredentialProvider
 
@@ -67,6 +72,7 @@ def _credential_context(document: dict, runtime_context: dict | None = None) -> 
         invocation_id="credential-invocation",
         runtime_context=runtime_context or _VALID_RUNTIME_CONTEXT,
         credential_provider=provider,
+        _partial_result_reporter=partial_result_reporter,
     )._with_credentials((AAP_CREDENTIAL_NAME,))
 
 
@@ -306,22 +312,16 @@ class TestResolveAapConnection:
 
 class TestAapWfStepRun:
     @respx.mock
-    def test_run_reports_partial_result_for_launched_workflow(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_run_reports_partial_result_for_launched_workflow(self) -> None:
         step = AapWfStep()
-        context = _credential_context({"token": "secret-token"})
         partial_results: list[tuple[Mapping[str, object], bool]] = []
 
-        def _report_partial_result(
-            _context: ExecutionContext,
-            data: Mapping[str, object],
-            *,
-            is_last: bool = False,
-        ) -> None:
+        def capture_partial_result(data: Mapping[str, Any], is_last: bool) -> None:
             partial_results.append((data, is_last))
 
-        monkeypatch.setattr(ExecutionContext, "report_partial_result", _report_partial_result)
+        context = _credential_context(
+            {"token": "secret-token"}, partial_result_reporter=capture_partial_result
+        )
         respx.post(
             "https://aap.example.com/api/controller/v2/workflow_job_templates/42/launch/"
         ).mock(return_value=httpx.Response(201, json={"id": 7}))
@@ -344,6 +344,7 @@ class TestAapWfStepRun:
         assert partial_results == [
             (
                 {
+                    "status": "running",
                     "workflow_job_id": 7,
                     "workflow_job_url": "https://aap.example.com/execution/jobs/workflow/7/output",
                 },
@@ -412,3 +413,13 @@ class TestSerializedResultMatchesManifest:
         dumped = output.model_dump(mode="json")
         assert "created" not in dumped
         Draft202012Validator(output_schema).validate(dumped)
+
+    def test_running_partial_result_validates(self, output_schema: dict) -> None:
+        from jsonschema import Draft202012Validator
+
+        partial = {
+            "status": "running",
+            "workflow_job_id": 7,
+            "workflow_job_url": "https://aap.example.com/execution/jobs/workflow/7/output",
+        }
+        Draft202012Validator(output_schema).validate(partial)
