@@ -157,7 +157,7 @@ spec:
             terminal step results use the completed or failed branches.
           type: object
           additionalProperties: false
-          required: [status, workflow_job_id, workflow_job_url]
+          required: [status, workflow_job_id]
           properties:
             status:
               type: string
