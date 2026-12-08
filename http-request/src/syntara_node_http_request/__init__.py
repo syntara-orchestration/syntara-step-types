@@ -108,12 +108,16 @@ def _request_with_http_credential(inputs: HttpInput, context: ExecutionContext) 
     if credential_name == _HTTP_BEARER_RECIPE and not _credential_destination_matches(
         inputs.url or "", context.runtime_context.get(_HTTP_ENDPOINT_CONTEXT_KEY)
     ):
-        raise _credential_failure("Credentialed HTTP requests must use the configured HTTPS endpoint.")
+        raise _credential_failure(
+            "Credentialed HTTP requests must use the configured HTTPS endpoint."
+        )
 
     if credential_name not in {_HTTP_BEARER_RECIPE, _HTTP_CREDENTIAL_RECIPE}:
         raise _credential_failure("The configured HTTP credential type is unsupported.")
 
     credential = context.credential(credential_name).read()
+    auth_type: object
+    bearer_token: object
     if credential_name == _HTTP_BEARER_RECIPE:
         auth_type = "bearer"
         bearer_token = credential.get("token")
@@ -134,7 +138,9 @@ def _request_with_http_credential(inputs: HttpInput, context: ExecutionContext) 
         if password is None:
             password = credential.get("password", "")
         if not isinstance(username, str) or not username or not isinstance(password, str):
-            raise _credential_failure("The configured basic authentication credential is unavailable.")
+            raise _credential_failure(
+                "The configured basic authentication credential is unavailable."
+            )
         encoded = base64.b64encode(f"{username}:{password}".encode()).decode("ascii")
         _replace_header(headers, "Authorization", f"Basic {encoded}")
     elif auth_type == "api_key":
@@ -147,10 +153,14 @@ def _request_with_http_credential(inputs: HttpInput, context: ExecutionContext) 
         if not isinstance(secret_url, str) or not secret_url:
             raise _credential_failure("The configured Secret URL credential is unavailable.")
         if request_url:
-            raise _credential_failure("A Secret URL credential cannot be combined with an explicit request URL.")
+            raise _credential_failure(
+                "A Secret URL credential cannot be combined with an explicit request URL."
+            )
         request_url = secret_url
     else:
-        raise _credential_failure("The configured HTTP credential has an unsupported authentication type.")
+        raise _credential_failure(
+            "The configured HTTP credential has an unsupported authentication type."
+        )
 
     return inputs.model_copy(update={"url": request_url, "headers": headers})
 
