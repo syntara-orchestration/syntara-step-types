@@ -1,0 +1,27 @@
+{
+  "apiVersion": "syntara.registration/v1alpha1",
+  "kind": "RegistrationManifest",
+  "plugin_revision_id": "sha256:bece3c79727fc2a88e225d8421e21e652ffa6e64c3a033dfb236c8531bd478e2",
+  "sdkVersion": "0.1.0-alpha.9",
+  "workload": "aap-job",
+  "steps": {
+    "sha256:e1781930ecf5aea5cf567b13723e1cf6aec0cde970493054282fc8aecbe673b3": {
+      "stepIdentity": "syntara.aap-job.aap-job",
+      "entryPoint": "syntara_node_aap_job:AAPJobTemplateStep",
+      "abi": "syntara.container/v1alpha2",
+      "schemaDigests": {
+        "error": "sha256:54e5431ce455b8c4ec940d12700ed1be5be44d3cdd576f093f0ba301d5dbf423",
+        "input": "sha256:2cbd8bdb9f89ae9926aab3748dc8db95aae2b309877d18d1c41710d82f82920c",
+        "output": "sha256:9d592ce3501044bbae8997616ae526cba202a6f4ba561a091f25c3ed2c5d05a2"
+      }
+    }
+  },
+  "runtime": {
+    "components": [
+      {
+        "name": "python",
+        "executable": "/app/.venv/bin/python3.12"
+      }
+    ]
+  }
+}

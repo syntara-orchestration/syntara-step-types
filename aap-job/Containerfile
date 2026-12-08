@@ -55,8 +55,8 @@ USER 0
 WORKDIR /app
 
 COPY --from=builder /app/.venv /app/.venv
-COPY runtime-common/src/syntara_runtime_server /app/src/syntara_runtime_server
 COPY aap-job/runtime.json /etc/syntara/runtime.json
+COPY aap-job/registration-manifest.json /opt/syntara/registration-manifest.json
 # Conforma/Enterprise Contract requires the license in the image.
 COPY LICENSE /licenses/LICENSE
 ARG PRODUCT_VERSION="2026.8"
@@ -67,6 +67,7 @@ ENV DESCRIPTION="AAP Job step for Red Hat Ansible Automation Orchestrator" \
     PATH="/app/.venv/bin:$PATH" \
     PYTHONPATH="/app/src" \
     SYNTARA_RUNTIME_CONFIG=/etc/syntara/runtime.json \
+    SYNTARA_REGISTRATION_MANIFEST=/opt/syntara/registration-manifest.json \
     SYNTARA_RUNTIME_GRPC_ADDRESS=0.0.0.0:50051 \
     SYNTARA_RUNTIME_GRPC_TLS_CERT=/run/secrets/runtime-grpc/server.crt \
     SYNTARA_RUNTIME_GRPC_TLS_KEY=/run/secrets/runtime-grpc/server.key \
@@ -88,4 +89,4 @@ LABEL com.redhat.component="ansible-automation-orchestrator-aap-job-container" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}"
 USER 65532:65532
 EXPOSE 50051
-ENTRYPOINT ["python3.12", "-m", "syntara_node_aap_job"]
+ENTRYPOINT ["python3.12", "-m", "syntara_plugin.runtime.server"]

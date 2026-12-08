@@ -18,7 +18,7 @@
 | EP status | Whether AO dispatches this type to EP today |
 | Rollout | Enablement knob |
 
-**Identity and revision.** Rows record the static step identity (`namespace.plugin.step`, for example `syntara.script-bash.script-bash`). That string is not a compiled revision. **Target state:** Health advertises the `sha256:` digest of the compiled step projection, and Execute accepts only that exact digest; this matrix does not freeze digest values, so take them from the compiled descriptor or the image registration manifest for the release under test, and do not submit the static identity in place of the digest. **Today:** images still register through `step_registry_from_bindings`, so Health lists the static identity and Execute accepts it (see [`runtime.md`](runtime.md)); the digest gate applies once the images serve through the SDK resolved-revision path.
+**Identity and revision.** Rows record the static step identity (`namespace.plugin.step`, for example `syntara.script-bash.script-bash`). That string is not a compiled revision. Health advertises the compiled `sha256:` revision for the AAP Job SDK-server image; images still using `step_registry_from_bindings` advertise their static identity until they migrate (see [`runtime.md`](runtime.md)). Use the revision from the compiled descriptor or image registration manifest for the release under test.
 
 **Envelope rule:** The SDK result is a `StandardOutputWrapper`: `result` (the business object), `statusCode`, `statusMessage`, and `errorResult`. Plugins declare only that business object under `spec.output`. Until AO consumes the wrapper natively, AO keeps a thin interim projection for templates: `resultSchema` adds `status` (`completed` \| `failed`) and failed-path `error`, and `${node_id.field}` reads business fields from `result`. Do not reshape those business fields, and do not publish wrapper keys as template fields.
 
@@ -222,7 +222,7 @@ AO to persist.
 | **Step identity** | `syntara.aap-job.aap-job` |
 | Local image | `localhost/syntara-node-aap-job:<tag>` |
 | Integration / credential | `ansible_automation_platform` / `syntara.aap.auth` |
-| Runtime context | Host supplies selected `aapEndpoint`, `aapVerifySSL`, and optional `aapCACertificate` |
+| Runtime context | Host supplies selected `aapEndpoint`, `aapVerifySsl`, and optional `aapCaCertificate` |
 | EP status | Plugin image is runnable; AO dispatch cutover remains separate |
 
 **Output freeze (AO)**

@@ -77,9 +77,11 @@ when convenient):
   [src/ …]               # ActionStep[TIn, TOut] (+ shared runtime package if needed)
 ```
 
-The repository-level `runtime-common/src/syntara_runtime_server` package wraps
-the SDK `ContainerRuntimeService` with the shared mTLS listener; container
-images that use it copy that module into their runtime image.
+The SDK runtime server can serve compiled revisions from a runtime config and
+registration manifest. Legacy images use the repository-level
+`runtime-common/src/syntara_runtime_server` package, which wraps the SDK
+`ContainerRuntimeService` with the shared mTLS listener; those images copy that
+module into their runtime image.
 
 Requirements:
 
@@ -91,15 +93,18 @@ Requirements:
 5. Declare each logical workload in `plugin.yaml` `spec.workloads.<id>` and its
    image options in `runtime-bindings.yaml`; build targets live under
    `build.workloads` in `syntara-plugin.yaml`
-6. Health must advertise the **exact** compiled revision AO will submit (target
-   state; today's `step_registry_from_bindings` images serve the static
-   identity, see [`runtime.md`](runtime.md)). The static identity
-   (`namespace.plugin.step`) is not that revision.
-7. Pin `syntara-plugin-contracts` to the same reviewed version as EP
-   (joint pin: **`0.1.0a8`**)
-8. Keep the SDK `ContainerRuntimeService` unchanged and use the shared
-   `runtime-common` listener to require mTLS on the gRPC transport. EP supplies
-   the per-attempt server certificate, private key, and client CA paths.
+6. Health must advertise the **exact** compiled revision AO will submit. The
+   AAP Job image uses the SDK resolved-revision path; images still using
+   `step_registry_from_bindings` serve the static identity (see
+   [`runtime.md`](runtime.md)). The static identity (`namespace.plugin.step`)
+   is not that revision.
+7. Pin `syntara-plugin-contracts` to a reviewed EP/workload compatibility pair.
+   The SDK runtime server path requires **`0.1.0a9`**; legacy images can retain
+   their reviewed pin while they use `runtime-common`.
+8. Use the SDK runtime server with a runtime config and packaged registration
+   manifest when serving resolved revisions. Legacy images can keep the shared
+   `runtime-common` listener. Both paths require mTLS, with the EP supplying the
+   per-attempt server certificate, private key, and client CA paths.
 
 Copy an existing plugin (`script-python` or `http-request`) rather than
 scaffolding from scratch unless the SDK `syntara-plugin init` path matches
@@ -176,9 +181,9 @@ make node-image NODE=<plugin> TAG=<tag>
 ```
 
 Confirm Health lists the revision Execute accepts (the compiled digest on the
-resolved-revision path, the static identity on today's
-`step_registry_from_bindings` images; see [`runtime.md`](runtime.md)), and
-Execute accepts the stripped inputs from the matrix.
+resolved-revision path, the static identity on images still using
+`step_registry_from_bindings`; see [`runtime.md`](runtime.md)), and Execute
+accepts the stripped inputs from the matrix.
 
 ### 7. Prove on Execution Plane
 

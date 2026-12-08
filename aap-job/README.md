@@ -44,11 +44,12 @@ Controller job when its SDK invocation is cancelled. HTTP and authentication
 errors are reported without logging credential values or Controller response
 bodies.
 
-The workload uses the shared runtime server and requires the per-attempt mTLS
-files mounted by the Execution Plane. The server reads their paths from
-`SYNTARA_RUNTIME_GRPC_TLS_CERT`, `SYNTARA_RUNTIME_GRPC_TLS_KEY`, and
-`SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA`; it does not fall back to plaintext gRPC.
-See [`docs/runtime.md`](../docs/runtime.md#connections-and-tls) for the runtime
+The container entry point uses the SDK runtime server. At startup, the SDK
+loads the resolved binding supplied by the Execution Plane, validates it
+against the image's registration manifest, and advertises the selected compiled
+revision through Health. The SDK server enforces mTLS using the per-attempt
+certificate, private key, and client CA provided by the Execution Plane. See
+[`docs/runtime.md`](../docs/runtime.md#connections-and-tls) for the runtime
 connection contract.
 
 HTTP 401 and 403 responses map to authentication and authorization failures.
