@@ -84,10 +84,14 @@ def _endpoint_and_tls(context_values: Mapping[str, Any]) -> tuple[str, bool | ss
     ):
         raise AAPPolicyError("The selected AAP integration must use a valid HTTPS base URL.")
 
-    verify_ssl = context_values.get("aapVerifySSL", True)
+    # Use the shared AAP integration runtime-context keys. Keep the earlier
+    # spellings as fallbacks for hosts that already injected them.
+    verify_ssl = context_values.get("aapVerifySsl", context_values.get("aapVerifySSL", True))
     if not isinstance(verify_ssl, bool):
         raise AAPPolicyError("The selected AAP integration has an invalid TLS setting.")
-    ca_certificate = context_values.get("aapCACertificate")
+    ca_certificate = context_values.get(
+        "aapCaCertificate", context_values.get("aapCACertificate")
+    )
     if ca_certificate is not None:
         if not isinstance(ca_certificate, str) or not ca_certificate.strip() or not verify_ssl:
             raise AAPPolicyError(
@@ -403,6 +407,7 @@ async def _launch_job(
     base_url: str,
     headers: dict[str, str],
     basic_auth: httpx.BasicAuth | None,
+    cancellation: Event | None = None,
 ) -> tuple[int, int]:
     if config.job_template_id is not None:
         template_id = config.job_template_id
@@ -463,7 +468,10 @@ async def _launch_job(
     )
     for input_name, api_name in fields:
         value = getattr(config, input_name)
-        if input_name == "verbosity" or value:
+        include_optional = input_name == "verbosity" or (
+            input_name == "diff_mode" and value is not None
+        )
+        if include_optional or value:
             body[api_name] = value
     if config.labels:
         body["labels"] = await _resolve_labels(
@@ -474,6 +482,11 @@ async def _launch_job(
             headers,
             basic_auth,
         )
+
+    # Lookups and label creation can take time. Honor cancellation immediately
+    # before the non-idempotent launch request so no job starts after a stop.
+    if cancellation is not None and cancellation.is_set():
+        raise AAPCancelledError("AAP job execution was cancelled before launch.")
 
     response = await _request(
         client,
@@ -648,7 +661,9 @@ async def _execute(
     timeout = httpx.Timeout(30.0, connect=10.0)
     try:
         async with httpx.AsyncClient(verify=verify, timeout=timeout) as client:
-            job_id, _template_id = await _launch_job(client, config, base_url, headers, basic_auth)
+            job_id, _template_id = await _launch_job(
+                client, config, base_url, headers, basic_auth, cancellation
+            )
             job_url = f"{base_url}/execution/jobs/playbook/{job_id}/output"
             if partial_result_reporter is not None:
                 partial_result_reporter({"job_id": job_id, "job_url": job_url})
@@ -702,7 +717,7 @@ def execute_aap_job_template(
 ) -> AAPJobTemplateOutput:
     """Run the async launch-and-poll sequence from the SDK's sync hook."""
     if cancellation is not None and cancellation.is_set():
-        raise AAPExecutionError("AAP job execution was cancelled before starting.")
+        raise AAPCancelledError("AAP job execution was cancelled before starting.")
     return asyncio.run(
         _execute(config, context_values, credential, cancellation, partial_result_reporter)
     )

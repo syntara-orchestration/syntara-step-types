@@ -65,9 +65,10 @@ Controller job reaches a terminal state.
 ## Trusted runtime context
 
 The host must supply the selected integration as `aapEndpoint` (an HTTPS base
-URL). It may also supply `aapVerifySSL` and `aapCACertificate` from the
-integration's TLS configuration. The step does not accept a Controller URL or
-authentication material in workflow inputs.
+URL). It may also supply `aapVerifySsl` and `aapCaCertificate` from the
+integration's TLS configuration. The step accepts the older `aapVerifySSL` and
+`aapCACertificate` names for compatibility. It does not accept a Controller URL
+or authentication material in workflow inputs.
 
 ## Build
 

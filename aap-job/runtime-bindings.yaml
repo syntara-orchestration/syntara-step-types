@@ -16,6 +16,6 @@ spec:
           runtime:
             components:
               - name: python
-                executable: /usr/local/bin/python
+                executable: /app/.venv/bin/python3.12
           image:
             buildTarget: aap-job
