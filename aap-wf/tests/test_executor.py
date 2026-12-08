@@ -73,6 +73,45 @@ def test_successful_launch_and_completion(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 @respx.mock
+def test_partial_result_is_reported_after_launch_before_polling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fast_polls(monkeypatch)
+    events: list[tuple[str, object]] = []
+
+    def _launch(request: httpx.Request) -> httpx.Response:
+        events.append(("launch", None))
+        return httpx.Response(201, json={"id": 7})
+
+    def _poll(request: httpx.Request) -> httpx.Response:
+        events.append(("poll", None))
+        return httpx.Response(200, json=_job("successful"))
+
+    _launch_route(side_effect=_launch)
+    _status_route(side_effect=_poll)
+
+    output = execute_aap_wf(
+        AapWfInput(workflow_job_template_id=42),
+        CONNECTION,
+        partial_result_reporter=lambda data: events.append(("partial", dict(data))),
+    )
+
+    assert output.status == "completed"
+    assert events == [
+        ("launch", None),
+        (
+            "partial",
+            {
+                "status": "running",
+                "workflow_job_id": 7,
+                "workflow_job_url": f"{BASE}/execution/jobs/workflow/7/output",
+            },
+        ),
+        ("poll", None),
+    ]
+
+
+@respx.mock
 def test_launch_body_maps_fields_like_the_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
     _fast_polls(monkeypatch)
     route = _launch_route(return_value=httpx.Response(201, json={"id": 7}))

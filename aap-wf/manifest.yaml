@@ -82,8 +82,9 @@ spec:
     value:
       $schema: https://json-schema.org/draft/2020-12/schema
       description: >-
-        Result structure preserving the in-process adapter's discriminated
-        union on status. Artifacts are truncated (largest keys dropped, listed
+        Terminal results preserve the in-process adapter's discriminated union
+        on status. Running Partial Result is emitted while the workflow is
+        being observed. Artifacts are truncated (largest keys dropped, listed
         under __syntara_truncated_artifacts__) when the serialized result would
         exceed the 1 MiB SDK limit; workflow identity fields are never dropped.
       oneOf:
@@ -150,6 +151,23 @@ spec:
               type: [string, "null"]
             finished:
               type: [string, "null"]
+        - title: Running Partial Result
+          description: >-
+            Transient partial result reported after the workflow job is launched;
+            terminal step results use the completed or failed branches.
+          type: object
+          additionalProperties: false
+          required: [status, workflow_job_id]
+          properties:
+            status:
+              type: string
+              const: running
+            workflow_job_id:
+              type: integer
+              description: AAP workflow job ID.
+            workflow_job_url:
+              type: string
+              description: URL to view the workflow job in the AAP UI.
   error:
     kind: inline
     value:
