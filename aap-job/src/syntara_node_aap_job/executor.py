@@ -512,18 +512,26 @@ async def _poll_job(
     while True:
         await _raise_if_cancelled(client, job_id, base_url, headers, basic_auth, cancellation)
         _raise_if_poll_timed_out(job_id, config, started, last_error)
+        remaining = config.timeout_seconds - (time.monotonic() - started)
         try:
-            data, is_terminal = await _read_job_status(
-                client,
-                job_id,
-                status_url,
-                headers=headers,
-                basic_auth=basic_auth,
-            )
+            async with asyncio.timeout(remaining):
+                data, is_terminal = await _read_job_status(
+                    client,
+                    job_id,
+                    status_url,
+                    headers=headers,
+                    basic_auth=basic_auth,
+                    timeout=remaining,
+                )
             if is_terminal:
                 return data
             consecutive_errors = 0
             last_error = None
+        except TimeoutError as exc:
+            _raise_if_poll_timed_out(job_id, config, started, last_error)
+            raise AAPTimeoutError(
+                f"AAP job {job_id} timed out after {config.timeout_seconds} seconds."
+            ) from exc
         except AAPExecutionError as exc:
             if not exc.retryable:
                 raise
@@ -548,13 +556,20 @@ async def _raise_if_cancelled(
     if cancellation is None or not cancellation.is_set():
         return
     try:
-        await client.post(
+        response = await client.post(
             f"{base_url}/api/controller/v2/jobs/{job_id}/cancel/",
             headers=headers,
             auth=basic_auth or httpx.USE_CLIENT_DEFAULT,
         )
-    except httpx.HTTPError:
-        pass
+    except httpx.HTTPError as exc:
+        raise AAPOutcomeUnknownError(
+            f"AAP job {job_id} cancellation could not be confirmed; the job may still be running."
+        ) from exc
+    if not response.is_success:
+        raise AAPOutcomeUnknownError(
+            f"AAP job {job_id} cancellation was rejected with HTTP {response.status_code}; "
+            "the job may still be running."
+        )
     raise AAPCancelledError("AAP job execution was cancelled.")
 
 
@@ -580,6 +595,7 @@ async def _read_job_status(
     status_url: str,
     headers: dict[str, str],
     basic_auth: httpx.BasicAuth | None,
+    timeout: float,
 ) -> tuple[dict[str, Any], bool]:
     response = await _request(
         client,
@@ -589,6 +605,7 @@ async def _read_job_status(
         basic_auth=basic_auth,
         operation=f"job {job_id} status poll",
         retryable_network_error=True,
+        timeout=timeout,
     )
     try:
         data = response.json()
