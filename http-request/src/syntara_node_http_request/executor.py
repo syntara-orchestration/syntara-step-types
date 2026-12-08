@@ -306,7 +306,7 @@ async def _make_request_with_validated_redirects(
         # Strip explicit credentials on any origin change, including HTTPS upgrades.
         if _origin(next_request.url) != _origin(request.url):
             explicit_cookie = None
-            for name in ("authorization", "cookie"):
+            for name in ("authorization", "cookie", "x-api-key"):
                 next_request.headers.pop(name, None)
         elif explicit_cookie is not None and "cookie" not in next_request.headers:
             next_request.headers["cookie"] = explicit_cookie
@@ -354,7 +354,15 @@ def execute_http_request(inputs: HttpInput, cancellation: Event | None = None) -
 
 async def _execute_http_request(inputs: HttpInput) -> HttpOutput:
     """Make a bounded, SSRF-safe HTTP request and return structured output."""
-    url, params = _resolve_query_params(inputs.url, dict(inputs.query_params))
+    request_url = inputs.url
+    if not request_url:
+        raise ContainerInvocationError(
+            FailureCode.POLICY_DENIED,
+            "A request URL or Secret URL credential is required.",
+            retryable=False,
+            outcome="not_started",
+        )
+    url, params = _resolve_query_params(request_url, dict(inputs.query_params))
     headers = dict(inputs.headers)
 
     # Prepare request body

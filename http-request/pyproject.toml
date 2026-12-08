@@ -21,3 +21,4 @@ include = ["manifest.yaml"]
 "manifest.yaml" = "syntara_node_http_request/manifest.yaml"
 "src/syntara_node_http_request/integration.yaml" = "syntara_node_http_request/integration.yaml"
 "src/syntara_node_http_request/bearer-credential.yaml" = "syntara_node_http_request/bearer-credential.yaml"
+"src/syntara_node_http_request/credential.yaml" = "syntara_node_http_request/credential.yaml"

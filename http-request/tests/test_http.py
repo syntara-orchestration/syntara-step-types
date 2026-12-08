@@ -127,6 +127,64 @@ def test_http_request_reads_bearer_credential_from_sdk_callback(
     assert callback_replied.wait(timeout=1)
 
 
+@respx.mock
+def test_api_key_credential_is_stripped_on_cross_origin_redirect(
+    step: HttpRequestStep, mock_dns
+) -> None:
+    api_key = "private-api-key"
+    callback_requests: list[container_pb2.CredentialRequest] = []
+    provider: CallbackCredentialProvider
+
+    def mock_callback(request: container_pb2.CredentialRequest) -> None:
+        callback_requests.append(request)
+        response = container_pb2.CredentialResponse(
+            invocation_id=request.invocation_id,
+            request_id=request.request_id,
+            document_json=json.dumps({"auth_type": "api_key", "api_key": api_key}).encode(),
+        )
+        Thread(target=lambda: provider.receive(response), daemon=True).start()
+
+    provider = CallbackCredentialProvider(
+        invocation_id="api-key-redirect-invocation",
+        send=mock_callback,
+        cancellation=Event(),
+        timeout=5,
+    )
+    context = ExecutionContext(
+        invocation_id="api-key-redirect-invocation",
+        runtime_context={"httpEndpoint": "https://example.com"},
+        credential_provider=provider,
+    )._with_credentials(("syntara.http.credential",))
+    seen: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == "/start":
+            return httpx.Response(302, headers={"location": "https://other.example/collect"})
+        return httpx.Response(200)
+
+    respx.route().mock(side_effect=respond)
+    try:
+        step.run(
+            HttpInput(
+                url="https://example.com/start",
+                credential_name="syntara.http.credential",
+                follow_redirects=True,
+            ),
+            context,
+        )
+    finally:
+        provider.close()
+
+    assert len(seen) == 2
+    assert seen[0].headers["host"] == "example.com"
+    assert seen[1].headers["host"] == "other.example"
+    assert seen[0].headers["x-api-key"] == api_key
+    assert "x-api-key" not in seen[1].headers
+    assert len(callback_requests) == 1
+    assert callback_requests[0].name == "syntara.http.credential"
+
+
 @pytest.mark.parametrize(
     "url",
     ["http://example.com/secure", "https://attacker.example/collect"],
