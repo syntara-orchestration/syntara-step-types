@@ -17,6 +17,8 @@ class ImageServices:
     python: container_pb2_grpc.ContainerServiceStub
     bash: container_pb2_grpc.ContainerServiceStub
     aap_wf: container_pb2_grpc.ContainerServiceStub
+    ao_task_agent: container_pb2_grpc.ContainerServiceStub
+    ao_task_agent_revision_id: str
     upstream_url: str
     https_upstream_url: str
     runtime_state_directory: Path

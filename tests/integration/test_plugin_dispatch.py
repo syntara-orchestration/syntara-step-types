@@ -77,3 +77,13 @@ def test_execute_using_compiled_plugin_target(
     output = json.loads(events[0].result.output_json)
     for key, value in expected.items():
         assert output[key] == value
+
+
+def test_ao_task_agent_health_advertises_compiled_revision(
+    image_services: ImageServices,
+) -> None:
+    response = image_services.ao_task_agent.Health(container_pb2.HealthRequest(), timeout=2)
+
+    assert response.ready
+    assert list(response.step_revision_ids) == [image_services.ao_task_agent_revision_id]
+    assert "syntara.ao-task-agent.ao-task-agent" not in response.step_revision_ids
