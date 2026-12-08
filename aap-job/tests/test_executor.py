@@ -188,15 +188,29 @@ def test_poll_timeout_starts_after_launch(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 @respx.mock
-def test_cancellation_requests_controller_cancel_after_launch() -> None:
+def test_cancellation_waits_for_controller_to_report_canceled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     cancellation = Event()
 
     def _launch(request: httpx.Request) -> httpx.Response:
         cancellation.set()
         return httpx.Response(201, json={"id": 7})
 
+    async def _skip_wait(
+        config: AAPJobTemplateInput, started: float, cancellation: Event | None
+    ) -> None:
+        return None
+
+    monkeypatch.setattr(executor, "_wait_for_next_poll", _skip_wait)
     respx.post(LAUNCH_URL).mock(side_effect=_launch)
     cancel = respx.post(CANCEL_URL).mock(return_value=httpx.Response(202))
+    poll = respx.get(STATUS_URL).mock(
+        side_effect=[
+            httpx.Response(200, json=_job("running")),
+            httpx.Response(200, json=_job("canceled")),
+        ]
+    )
 
     with pytest.raises(AAPExecutionError) as exc_info:
         executor.execute_aap_job_template(
@@ -208,6 +222,7 @@ def test_cancellation_requests_controller_cancel_after_launch() -> None:
 
     assert isinstance(exc_info.value, executor.AAPCancelledError)
     assert cancel.call_count == 1
+    assert poll.call_count == 2
 
 
 @respx.mock

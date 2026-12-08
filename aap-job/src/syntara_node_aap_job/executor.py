@@ -520,9 +520,14 @@ async def _poll_job(
     status_url = f"{base_url}/api/controller/v2/jobs/{job_id}/"
     consecutive_errors = 0
     last_error: AAPExecutionError | None = None
+    cancellation_requested = False
     while True:
-        await _raise_if_cancelled(client, job_id, base_url, headers, basic_auth, cancellation)
-        _raise_if_poll_timed_out(job_id, config, started, last_error)
+        if cancellation and cancellation.is_set() and not cancellation_requested:
+            await _request_job_cancellation(client, job_id, base_url, headers, basic_auth)
+            cancellation_requested = True
+        _raise_if_poll_timed_out(
+            job_id, config, started, last_error, cancellation_requested=cancellation_requested
+        )
         remaining = config.timeout_seconds - (time.monotonic() - started)
         try:
             async with asyncio.timeout(remaining):
@@ -535,16 +540,27 @@ async def _poll_job(
                     timeout=remaining,
                 )
             if is_terminal:
+                if cancellation_requested and str(data.get("status", "")).lower() == "canceled":
+                    raise AAPCancelledError("AAP job execution was cancelled.")
                 return data
             consecutive_errors = 0
             last_error = None
         except TimeoutError as exc:
-            _raise_if_poll_timed_out(job_id, config, started, last_error)
+            _raise_if_poll_timed_out(
+                job_id, config, started, last_error, cancellation_requested=cancellation_requested
+            )
             raise AAPTimeoutError(
                 f"AAP job {job_id} timed out after {config.timeout_seconds} seconds."
             ) from exc
         except AAPExecutionError as exc:
+            if isinstance(exc, AAPCancelledError):
+                raise
             if not exc.retryable:
+                if cancellation_requested:
+                    raise AAPOutcomeUnknownError(
+                        f"AAP job {job_id} cancellation was requested, but its final state "
+                        "could not be confirmed."
+                    ) from exc
                 raise
             consecutive_errors += 1
             last_error = exc
@@ -553,19 +569,20 @@ async def _poll_job(
                     f"AAP job {job_id} was launched, but its outcome is unknown after "
                     f"{consecutive_errors} consecutive status polling failures."
                 ) from exc
-        await _wait_for_next_poll(config, started, cancellation)
+        await _wait_for_next_poll(
+            config,
+            started,
+            None if cancellation_requested else cancellation,
+        )
 
 
-async def _raise_if_cancelled(
+async def _request_job_cancellation(
     client: httpx.AsyncClient,
     job_id: int,
     base_url: str,
     headers: dict[str, str],
     basic_auth: httpx.BasicAuth | None,
-    cancellation: Event | None,
 ) -> None:
-    if cancellation is None or not cancellation.is_set():
-        return
     try:
         response = await client.post(
             f"{base_url}/api/controller/v2/jobs/{job_id}/cancel/",
@@ -581,7 +598,6 @@ async def _raise_if_cancelled(
             f"AAP job {job_id} cancellation was rejected with HTTP {response.status_code}; "
             "the job may still be running."
         )
-    raise AAPCancelledError("AAP job execution was cancelled.")
 
 
 def _raise_if_poll_timed_out(
@@ -589,9 +605,16 @@ def _raise_if_poll_timed_out(
     config: AAPJobTemplateInput,
     started: float,
     last_error: AAPExecutionError | None,
+    *,
+    cancellation_requested: bool = False,
 ) -> None:
     if time.monotonic() - started < config.timeout_seconds:
         return
+    if cancellation_requested:
+        raise AAPOutcomeUnknownError(
+            f"AAP job {job_id} cancellation was requested, but Controller did not confirm "
+            "that the job stopped before the polling deadline."
+        ) from last_error
     if last_error is not None:
         raise AAPTimeoutError(
             f"AAP job {job_id} was launched but polling failed repeatedly until timeout "
