@@ -226,18 +226,9 @@ def resolved_execution_for_plugin(
             layer_file = archive.extractfile(layer_member)
             if layer_file is None:
                 raise RuntimeError(f"{plugin} plugin descriptor layer cannot be read.")
-            with tarfile.open(fileobj=layer_file, mode="r:*") as descriptor_archive:
-                descriptor_member = next(
-                    member
-                    for member in descriptor_archive.getmembers()
-                    if member.name.endswith("plugin.manifest.yaml") and member.isfile()
-                )
-                descriptor_file = descriptor_archive.extractfile(descriptor_member)
-                if descriptor_file is None:
-                    raise RuntimeError(f"{plugin} plugin descriptor cannot be read.")
-                import yaml
-
-                plugin_descriptor = yaml.safe_load(descriptor_file.read())
+            plugin_descriptor = json.loads(layer_file.read())
+            if not isinstance(plugin_descriptor, dict):
+                raise RuntimeError(f"{plugin} plugin descriptor is not a JSON object.")
     except (
         KeyError,
         IndexError,
