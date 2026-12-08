@@ -174,6 +174,7 @@ def test_poll_timeout_starts_after_launch(monkeypatch: pytest.MonkeyPatch) -> No
         base_url: str,
         headers: dict[str, str],
         basic_auth: httpx.BasicAuth | None,
+        cancellation: Event | None = None,
     ) -> tuple[int, int]:
         await asyncio.sleep(1.05)
         return 7, 42

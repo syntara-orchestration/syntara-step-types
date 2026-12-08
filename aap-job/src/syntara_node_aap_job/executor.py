@@ -89,9 +89,7 @@ def _endpoint_and_tls(context_values: Mapping[str, Any]) -> tuple[str, bool | ss
     verify_ssl = context_values.get("aapVerifySsl", context_values.get("aapVerifySSL", True))
     if not isinstance(verify_ssl, bool):
         raise AAPPolicyError("The selected AAP integration has an invalid TLS setting.")
-    ca_certificate = context_values.get(
-        "aapCaCertificate", context_values.get("aapCACertificate")
-    )
+    ca_certificate = context_values.get("aapCaCertificate", context_values.get("aapCACertificate"))
     if ca_certificate is not None:
         if not isinstance(ca_certificate, str) or not ca_certificate.strip() or not verify_ssl:
             raise AAPPolicyError(
