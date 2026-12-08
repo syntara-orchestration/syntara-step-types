@@ -7,9 +7,11 @@ import threading
 from syntara_plugin.runtime import (
     ActionStep,
     ContainerInvocationError,
+    CredentialAccessError,
     ErrorCategory,
     ErrorCode,
     ExecutionContext,
+    FailureCode,
     StepFailure,
 )
 
@@ -47,7 +49,15 @@ class AAPJobTemplateStep(ActionStep[AAPJobTemplateInput, AAPJobTemplateOutput]):
             try:
                 if context.cancelled:
                     raise AAPCancelledError("AAP job execution was cancelled before starting.")
-                credential_value = context.credential(_AAP_CREDENTIAL_ID).read()
+                try:
+                    credential_value = context.credential(_AAP_CREDENTIAL_ID).read()
+                except CredentialAccessError as exc:
+                    raise ContainerInvocationError(
+                        FailureCode.POLICY_DENIED,
+                        "The configured AAP credential is unavailable.",
+                        retryable=False,
+                        outcome="not_started",
+                    ) from exc
                 if not isinstance(credential_value, dict):
                     raise AAPPolicyError("The configured AAP credential is invalid.")
                 return execute_aap_job_template(
