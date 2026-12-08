@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import tempfile
@@ -22,6 +23,7 @@ from tests.support.step_type_artifacts import (
     PLUGINS,
     load_inventory,
     load_workload_image,
+    resolved_execution_for_plugin,
 )
 
 _PODMAN = "podman"
@@ -403,6 +405,7 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
 
             stubs: dict[str, container_pb2_grpc.ContainerServiceStub] = {}
             aap_container_name = ""
+            ao_task_agent_revision_id = ""
             for plugin in PLUGINS:
                 name = f"syntara-test-{plugin}-{run_id}"
                 names.append(name)
@@ -435,6 +438,26 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                         [
                             "--volume",
                             f"{runtime_state_path}:/tmp/runtime-test:rw",
+                        ]
+                    )
+                if plugin == "ao-task-agent":
+                    resolved_document, ao_task_agent_revision_id = resolved_execution_for_plugin(
+                        plugin, inventory
+                    )
+                    resolved_directory = runtime_state_path / "ao-task-agent-runtime"
+                    resolved_directory.mkdir(mode=0o755)
+                    resolved_file = resolved_directory / "resolved.json"
+                    resolved_file.write_text(
+                        json.dumps(resolved_document, sort_keys=True),
+                        encoding="utf-8",
+                    )
+                    resolved_file.chmod(0o444)
+                    command.extend(
+                        [
+                            "--volume",
+                            f"{resolved_directory}:/run/syntara:ro",
+                            "--env",
+                            "SYNTARA_RESOLVED_EXECUTION=/run/syntara/resolved.json",
                         ]
                     )
                 client_credentials = grpc.ssl_channel_credentials(
@@ -495,6 +518,8 @@ def image_services(request: pytest.FixtureRequest) -> Iterator[ImageServices]:
                 python=stubs["script-python"],
                 bash=stubs["script-bash"],
                 aap_wf=stubs["aap-wf"],
+                ao_task_agent=stubs["ao-task-agent"],
+                ao_task_agent_revision_id=ao_task_agent_revision_id,
                 upstream_url=_UPSTREAM_URL,
                 https_upstream_url="https://upstream.example:8443",
                 runtime_state_directory=runtime_state_path,

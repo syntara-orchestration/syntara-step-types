@@ -43,9 +43,12 @@ release. Both require that exact digest. The static identity is not a revision,
 and `*` is not an Execute value.
 
 Images that still register through `step_registry_from_bindings` advertise the
-static identity on Health. That listing is not the compiled revision. Cutover
-validation uses the digest from the registration manifest once the image runs
-the SDK server path.
+static identity on Health. That listing is not the compiled revision. The AO
+Task Agent image uses the SDK runtime server with EP's resolved binding file;
+the SDK validates that binding against the image registration manifest and
+advertises the compiled revision. The script, HTTP Request, and AAP Workflow
+images continue to use the identity-based helper until they migrate to this
+resolved-revision path.
 
 ## Connections and TLS
 

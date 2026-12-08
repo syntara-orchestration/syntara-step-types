@@ -9,14 +9,12 @@ from syntara_plugin.runtime import (
     InstalledStepManifest,
     StepBindings,
     StepDescriptor,
-    step_registry_from_bindings,
 )
-from syntara_runtime_server import serve_container_runtime
+from syntara_plugin.runtime.server import main as serve_sdk_runtime
 
 from syntara_node_ao_task_agent import AOTaskAgentStep
 
 STEP_IDENTITY = "syntara.ao-task-agent.ao-task-agent"
-_RUNTIME_COMPONENTS = ({"name": "python", "executable": "/app/.venv/bin/python3.12"},)
 
 
 def create_bindings(manifest_path: Path | None = None) -> StepBindings:
@@ -44,13 +42,8 @@ def create_bindings(manifest_path: Path | None = None) -> StepBindings:
 
 
 def main() -> None:
-    """Serve the SDK ContainerRuntimeService through the shared mTLS listener."""
-    registry = step_registry_from_bindings(create_bindings())
-    serve_container_runtime(
-        STEP_IDENTITY,
-        registry,
-        runtime_component_declarations=_RUNTIME_COMPONENTS,
-    )
+    """Run the SDK server with the resolved compiled revision and mTLS settings."""
+    serve_sdk_runtime()
 
 
 if __name__ == "__main__":

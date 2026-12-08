@@ -15,7 +15,8 @@ host operation. AO treats a failed invocation as terminal for this first
 iteration.
 
 The host grants `agent.model.turn` and `agent.mcp.call` to this action. The
-container entry point builds the SDK `ContainerRuntimeService` for this Action
-and serves it with the shared mTLS listener from `runtime-common`. EP provides
-the per-attempt certificate, private key, and client CA; the Action does not
-implement its own gRPC service or TLS protocol.
+container entry point uses the SDK runtime server. At startup, the SDK reads
+the resolved binding mounted by EP, validates it against the image's
+registration manifest, and advertises the selected compiled revision through
+Health. The same SDK server enforces mTLS using the per-attempt certificate,
+private key, and client CA provided by EP.
