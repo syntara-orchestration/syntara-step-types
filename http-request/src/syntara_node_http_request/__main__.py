@@ -34,7 +34,7 @@ def create_bindings(manifest_path: Path | None = None) -> StepBindings:
         assets={},
         credential_targets=[
             yaml.safe_load((Path(__file__).parent / target).read_text())
-            for target in ("integration.yaml", "bearer-credential.yaml")
+            for target in ("integration.yaml", "bearer-credential.yaml", "credential.yaml")
         ],
     )
     step = HttpRequestStep()
