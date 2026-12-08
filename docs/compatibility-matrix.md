@@ -3,7 +3,7 @@
 > First deliverable of the GA step-types migration pathway.  
 > Script rows are **filled** against AO `devel` + step-types `devel`.  
 > HTTP and agentic rows record their current step-type runtime and AO rollout status.
-> The AAP workflow row is **filled** on the step-types side (AO cutover pending); the AAP job-template row remains a stub.
+> The AAP workflow row is **filled** on the step-types side (AO cutover pending). The AAP job-template container is runnable; AO dispatch cutover remains pending.
 > Schema dialect: JSON Schema **2020-12** (SDK and AO). The execution result stays a `StandardOutputWrapper`. AO expression namespaces use an interim projection of that wrapper (see Envelope rule). Do not publish `statusCode`, `statusMessage`, or `errorResult` as template fields.
 
 ## How to read this matrix
@@ -18,7 +18,7 @@
 | EP status | Whether AO dispatches this type to EP today |
 | Rollout | Enablement knob |
 
-**Identity and revision.** Rows record the static step identity (`namespace.plugin.step`, for example `syntara.script-bash.script-bash`). That string is not a compiled revision. **Target state:** Health advertises the `sha256:` digest of the compiled step projection, and Execute accepts only that exact digest; this matrix does not freeze digest values, so take them from the compiled descriptor or the image registration manifest for the release under test, and do not submit the static identity in place of the digest. **Today:** images still register through `step_registry_from_bindings`, so Health lists the static identity and Execute accepts it (see [`runtime.md`](runtime.md)); the digest gate applies once the images serve through the SDK resolved-revision path.
+**Identity and revision.** Rows record the static step identity (`namespace.plugin.step`, for example `syntara.script-bash.script-bash`). That string is not a compiled revision. Health advertises the compiled `sha256:` revision for the AAP Job SDK-server image; images still using `step_registry_from_bindings` advertise their static identity until they migrate (see [`runtime.md`](runtime.md)). Use the revision from the compiled descriptor or image registration manifest for the release under test.
 
 **Envelope rule:** The SDK result is a `StandardOutputWrapper`: `result` (the business object), `statusCode`, `statusMessage`, and `errorResult`. Plugins declare only that business object under `spec.output`. Until AO consumes the wrapper natively, AO keeps a thin interim projection for templates: `resultSchema` adds `status` (`completed` \| `failed`) and failed-path `error`, and `${node_id.field}` reads business fields from `result`. Do not reshape those business fields, and do not publish wrapper keys as template fields.
 
@@ -212,21 +212,49 @@ AO to persist.
 
 ---
 
-## AAP job template (stub)
+## AAP job template
 
 | Field | Value |
 |---|---|
 | AO node type | `aap_job_template` |
 | AO activity today | launch/poll Controller in-process |
-| Plugin on step-types `devel` | **None** (legacy on `feat/aap-steps*`) |
-| EP status | Deferred; may stay hybrid (container talks to AAP) |
-| Target identity / image | TBD when ported to Plugin/Action |
+| Plugin | `syntara` / `aap-job` / Action `aap-job` |
+| **Step identity** | `syntara.aap-job.aap-job` |
+| Local image | `localhost/syntara-node-aap-job:<tag>` |
+| Integration / credential | `ansible_automation_platform` / `syntara.aap.auth` |
+| Runtime context | Host supplies selected `aapEndpoint`, `aapVerifySsl`, and optional `aapCaCertificate` |
+| EP status | Plugin image is runnable; AO dispatch cutover remains separate |
 
 **Output freeze (AO)**
 
-| Field |
-|---|
-| `job_id`, `job_url`, `job_status`, `artifacts`, `created`, `started`, `finished` |
+| Field | Type |
+|---|---|
+| `job_id` | integer |
+| `job_url` | string |
+| `job_status` | string |
+| `artifacts` | object |
+| `created`, `started`, `finished` | string |
+
+The container launches and polls Controller directly. After launch, it reports
+`job_id` and `job_url` as a partial result, then returns completed business
+output for `successful` jobs and fails the step for other terminal job statuses.
+AAP credentials are exchanged over the SDK credential callback.
+
+<!-- Machine-readable output freeze. -->
+```yaml
+output_freeze:
+  plugin: aap-job
+  required: [job_id, job_url, job_status, artifacts, created, started, finished]
+  optional: []
+  types:
+    job_id: integer
+    job_url: string
+    job_status: string
+    artifacts: object
+    created: string
+    started: string
+    finished: string
+```
 
 ---
 

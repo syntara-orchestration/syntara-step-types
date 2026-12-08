@@ -2,8 +2,8 @@
 
 Step containers implement the `ContainerService` proto from
 `syntara-plugin-contracts` and expose a gRPC server on port 50051. The Python,
-Bash, HTTP Request, AAP Workflow, and AO Task Agent images use runtime ABI
-`syntara.container/v1alpha2` and can serve multiple concurrent invocations.
+Bash, HTTP Request, AAP Workflow, AO Task Agent, and AAP Job images use runtime
+ABI `syntara.container/v1alpha2` and can serve multiple concurrent invocations.
 
 | RPC | Behaviour |
 | --- | --- |
@@ -22,6 +22,13 @@ cannot use the HTTP bearer credential path. For Python script output, `stdout_js
 contains a parsed value only when it is supported by canonical JSON; `null` or an
 unsupported value leaves `stdout_json` null while preserving the captured text in
 `stdout` (subject to the output limits).
+
+The AAP job template step reads `aapEndpoint`, `aapVerifySsl`, and optional
+`aapCaCertificate` from trusted runtime context. The endpoint must be the
+selected integration's HTTPS base URL. Authentication is read through the
+declared `syntara.aap.auth` credential recipe; tokens and passwords stay out of
+workflow inputs and runtime context. The AAP Job step accepts the earlier
+`aapVerifySSL` and `aapCACertificate` keys for compatibility.
 
 Credentials are exchanged on the Execute stream; the request itself carries none
 (the pre-a4 `credential_file_paths_json` field is reserved). When a step declares
@@ -44,17 +51,17 @@ and `*` is not an Execute value.
 
 Images that still register through `step_registry_from_bindings` advertise the
 static identity on Health. That listing is not the compiled revision. The AO
-Task Agent image uses the SDK runtime server with EP's resolved binding file;
-the SDK validates that binding against the image registration manifest and
-advertises the compiled revision. The script, HTTP Request, and AAP Workflow
-images continue to use the identity-based helper until they migrate to this
-resolved-revision path.
+Task Agent and AAP Job images use the SDK runtime server with the Execution
+Plane's resolved binding; the SDK validates each binding against the image
+registration manifest and advertises the compiled revision. Script, HTTP
+Request, and AAP Workflow images still use `step_registry_from_bindings` until
+they migrate to this resolved-revision path.
 
 ## Connections and TLS
 
-All workload images listen on `0.0.0.0:50051` and require mutual TLS. The shared
-listener wraps the SDK `ContainerRuntimeService` without changing its RPC
-behavior. The Execution Plane mounts the per-attempt workload certificate,
+All workload images listen on `0.0.0.0:50051` and require mutual TLS. The SDK
+runtime server and the legacy `runtime-common` listener read the same TLS
+configuration. The Execution Plane mounts the per-attempt workload certificate,
 private key, and client CA under `/run/secrets/runtime-grpc/`, then supplies
 their paths through
 `SYNTARA_RUNTIME_GRPC_TLS_CERT`, `SYNTARA_RUNTIME_GRPC_TLS_KEY`, and

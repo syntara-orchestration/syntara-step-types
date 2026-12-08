@@ -21,14 +21,27 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["runtime-common", "script-runtime", "http-request", "aap-wf", "ao-task-agent"]
+members = [
+    "runtime-common",
+    "script-runtime",
+    "http-request",
+    "aap-wf",
+    "ao-task-agent",
+    "aap-job",
+]
 
 [tool.uv.sources]
 syntara-runtime-server = { workspace = true }
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["script-runtime/tests", "http-request/tests", "aap-wf/tests", "tests"]
+testpaths = [
+    "script-runtime/tests",
+    "http-request/tests",
+    "aap-wf/tests",
+    "aap-job/tests",
+    "tests",
+]
 addopts = "--import-mode=importlib"
 markers = [
     "integration: integration tests requiring container runtime (deselect with '-m \"not integration\"')",
@@ -56,6 +69,7 @@ source = [
     "syntara_node_script",
     "syntara_node_aap_wf",
     "syntara_node_ao_task_agent",
+    "syntara_node_aap_job",
 ]
 
 [tool.coverage.report]
