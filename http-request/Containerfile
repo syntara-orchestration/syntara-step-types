@@ -73,3 +73,5 @@ LABEL com.redhat.component="ansible-automation-orchestrator-http-container" \
       vcs-ref="${SOURCE_COMMIT}" \
       org.opencontainers.image.version="${PRODUCT_VERSION}" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}"
+
+# Trigger a post-merge image rebuild after enabling the Quay release mapping.
