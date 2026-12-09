@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from syntara_plugin.runtime import (
     ActionStep,
     ContainerInvocationError,
+    CredentialAccessError,
     ErrorCategory,
     ExecutionContext,
     FailureCode,
@@ -115,7 +116,10 @@ def _request_with_http_credential(inputs: HttpInput, context: ExecutionContext) 
     if credential_name not in {_HTTP_BEARER_RECIPE, _HTTP_CREDENTIAL_RECIPE}:
         raise _credential_failure("The configured HTTP credential type is unsupported.")
 
-    credential = context.credential(credential_name).read()
+    try:
+        credential = context.credential(credential_name).read()
+    except CredentialAccessError as exc:
+        raise _credential_failure("The configured HTTP credential is unavailable.") from exc
     auth_type: object
     bearer_token: object
     if credential_name == _HTTP_BEARER_RECIPE:
