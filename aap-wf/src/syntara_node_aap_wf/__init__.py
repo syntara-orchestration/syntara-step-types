@@ -73,7 +73,7 @@ class AapWfStep(ActionStep[AapWfInput, AapWfOutput]):
     """Launch an AAP workflow job template and observe it to a terminal status.
 
     The integration endpoint, TLS material, and credential arrive through the
-    SDK runtime (runtime_context + the declared ``syntara.aap.credential``),
+    SDK runtime (runtime_context + the declared ``syntara.aap.auth``),
     never as author input.
     """
 
