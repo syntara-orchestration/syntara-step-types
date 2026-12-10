@@ -118,19 +118,98 @@ jobs:
             step-types/test-results/
           retention-days: 7
 
+  konflux-gate:
+    name: Konflux Gate (${{ matrix.component }})
+    if: github.event_name == 'pull_request' && (github.event.pull_request.base.ref == 'devel' || github.event.pull_request.base.ref == 'early-access')
+    permissions:
+      checks: read
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Keep these path filters in sync with the corresponding Tekton
+          # pull-request CEL expressions under .tekton/.
+          - component: ao-aap-job
+            path_prefixes: '["aap-job/"]'
+            shared_paths: '["pyproject.toml", "uv.lock", "rpms.in.yaml", "rpms.lock.yaml"]'
+          - component: ao-aap-wf
+            path_prefixes: '["aap-wf/"]'
+            shared_paths: '["pyproject.toml", "uv.lock", "rpms.in.yaml", "rpms.lock.yaml"]'
+          - component: ao-bash
+            path_prefixes: '["script-bash/", "script-runtime/"]'
+            shared_paths: '["pyproject.toml", "uv.lock", "rpms.in.yaml", "rpms.lock.yaml", "http-request/pyproject.toml"]'
+          - component: ao-http
+            path_prefixes: '["http-request/"]'
+            shared_paths: '["pyproject.toml", "uv.lock", "rpms.in.yaml", "rpms.lock.yaml"]'
+          - component: ao-python
+            path_prefixes: '["script-python/", "script-runtime/"]'
+            shared_paths: '["pyproject.toml", "uv.lock", "rpms.in.yaml", "rpms.lock.yaml", "http-request/pyproject.toml"]'
+          - component: ao-task-agent
+            path_prefixes: '["ao-task-agent/", "runtime-common/", "script-runtime/"]'
+            shared_paths: '["pyproject.toml", "uv.lock", "rpms.in.yaml", "rpms.lock.yaml", "http-request/pyproject.toml"]'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check whether this component's Konflux pipeline should run
+        id: affected
+        uses: actions/github-script@373c709c69115d41ff229c7e5df9f8788daa9553 # v9
+        env:
+          COMPONENT: ${{ matrix.component }}
+          PATH_PREFIXES: ${{ matrix.path_prefixes }}
+          SHARED_PATHS: ${{ matrix.shared_paths }}
+        with:
+          script: |
+            const branch = context.payload.pull_request.base.ref;
+            const component = process.env.COMPONENT;
+            const prefixes = JSON.parse(process.env.PATH_PREFIXES);
+            const sharedPaths = new Set(JSON.parse(process.env.SHARED_PATHS));
+            const pipelineFile = `.tekton/${component}-${branch}-pull-request.yaml`;
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number,
+              per_page: 100,
+            });
+            const affected = files.some(({ filename }) =>
+              sharedPaths.has(filename) ||
+              prefixes.some(prefix => filename.startsWith(prefix)) ||
+              filename === pipelineFile
+            );
+            core.setOutput('affected', String(affected));
+            console.log(affected
+              ? `Konflux gate required for ${component} on ${branch}`
+              : `No ${component} files changed; skipping its conditional Konflux gate`);
+      - name: Wait for the component's Konflux pipeline and Conforma checks
+        if: steps.affected.outputs.affected == 'true'
+        uses: ./.github/actions/konflux-gate
+        with:
+          check-name: 'Red Hat Konflux / conforma-on-pull-request-{branch} / ${{ matrix.component }}-{branch}'
+          pipeline-check-name: 'Konflux kflux-prd-rh03 / ${{ matrix.component }}-{branch}-on-pull-request'
+          timeout-minutes: '85'
+
   steps-ci:
     name: steps-ci
     if: always()
-    needs: [quality, unit-tests, image-tests]
+    needs: [quality, unit-tests, image-tests, konflux-gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require all test gates to pass
+      - name: Require all test and Konflux gates to pass
         env:
           QUALITY_RESULT: ${{ needs.quality.result }}
           UNIT_RESULT: ${{ needs.unit-tests.result }}
           IMAGE_RESULT: ${{ needs.image-tests.result }}
+          KONFLUX_RESULT: ${{ needs.konflux-gate.result }}
         run: |
           test "$QUALITY_RESULT" = success
           test "$UNIT_RESULT" = success
           test "$IMAGE_RESULT" = success
+          case "$KONFLUX_RESULT" in
+            success|skipped) ;;
+            *) echo "Konflux gate did not succeed: $KONFLUX_RESULT"; exit 1 ;;
+          esac
