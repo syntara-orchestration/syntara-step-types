@@ -11,14 +11,29 @@ in-flight requests and releases their execution capacity.
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `url` | string | Yes | — | Target URL (`http://` or `https://` only; SSRF-protected) |
+| `url` | string | Conditional | — | Target URL (`http://` or `https://` only; SSRF-protected). Omit it when using a Secret URL credential. |
 | `method` | string | No | `GET` | HTTP method |
-| `credential_name` | string | No | — | Declared logical bearer credential name. Requires the trusted host runtime to supply the selected integration's HTTPS base origin as `httpEndpoint`; requests fail before credential access if it is missing or does not match the request origin. The credential's `token` field replaces any caller-supplied Authorization header, case-insensitively. |
+| `credential_name` | string | No | — | Declared logical credential recipe to resolve through the SDK. `syntara.http.credential` supports bearer, basic authentication, API keys, and Secret URLs. It replaces matching caller-supplied authentication headers. The legacy `syntara.http.bearer` recipe remains supported and still requires the trusted runtime's matching HTTPS `httpEndpoint`. |
 | `headers` | object | No | `{}` | Request headers |
 | `body` | object\|string | No | `null` | Request body |
 | `query_params` | object | No | `{}` | Query string parameters |
 | `timeout_seconds` | integer | No | `30` | Request timeout (1–3600) |
 | `follow_redirects` | boolean | No | `false` | Follow HTTP redirects |
+
+Provide `url` for bearer, basic, or API key authentication. To use a Secret URL,
+provide `credential_name` and omit `url`. The generic HTTP credential document
+must include `auth_type` and the corresponding fields:
+
+| `auth_type` | Credential fields | Request behavior |
+| --- | --- | --- |
+| `bearer` | `bearer_token` | Replaces `Authorization` with a Bearer value |
+| `basic` | `basic_username`, `basic_password` | Replaces `Authorization` with HTTP Basic authentication |
+| `api_key` | `api_key` or `llm_api_key` | Replaces `X-API-Key` |
+| `url` | `secret_url` | Uses the secret URL as the request URL; omit the `url` input |
+
+All credential-based requests still pass through the same SSRF checks, redirect
+validation, response size limits, timeout handling, and cancellation behavior as
+requests with an explicit URL.
 
 ## Outputs
 
@@ -53,3 +68,24 @@ correctly.
 ```
 
 See [`docs/runtime.md`](../docs/runtime.md) for the gRPC ABI and deployment details.
+
+### Hermetic image builds
+
+Konflux prefetches the hashed runtime source distributions in `requirements-konflux.txt` for
+Python 3.12 on amd64 and arm64 before building with networking disabled.
+Build backends are prefetched from `requirements-build.txt`, and native toolchains
+come from the shared RPM lockfile. The Containerfile uses Hermeto's `PIP_FIND_LINKS` and disables index access when that
+cache is present. Local builds without the cache use the public package index.
+The step source and manifest are copied directly. Dependency source builds use
+only prefetched build backends and toolchains.
+
+After changing runtime dependencies, regenerate the requirements from the root:
+
+```sh
+uv export --frozen --offline --package syntara-node-http-request --no-dev --no-emit-workspace --output-file http-request/requirements-konflux.txt
+```
+
+The contracts version comes from `uv.lock`; update the lock and regenerate this
+file to change it. Then run `make sync-http-build-requirements` to refresh
+the hashed build dependencies. Changes to native toolchains also require
+`make sync-rpms-lock-yaml`.

@@ -19,7 +19,7 @@ class HttpMethod(StrEnum):
 
 
 class HttpInput(BaseModel):
-    url: str
+    url: str | None = None
     method: HttpMethod = HttpMethod.GET
     credential_name: str | None = None
     headers: dict[str, str] = Field(default_factory=dict)

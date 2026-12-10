@@ -4,8 +4,12 @@ requires-python = ">=3.12, <3.15"
 
 [manifest]
 members = [
+    "syntara-node-aap-job",
+    "syntara-node-aap-wf",
+    "syntara-node-ao-task-agent",
     "syntara-node-http-request",
     "syntara-node-script-runtime",
+    "syntara-runtime-server",
     "syntara-step-types",
 ]
 
@@ -442,6 +446,18 @@ wheels = [
 ]
 
 [[package]]
+name = "opentelemetry-api"
+version = "1.45.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c1/6f/232335085d0f5b1fd61fcbae1099a2d433ac4d0e5ab5f8423a1a9861a8d8/opentelemetry_api-1.45.3.tar.gz", hash = "sha256:3b8b2769fffe5118a310c93639da9c02cbbcfde488866c721b0e7bc0d67a4ab5", size = 73279, upload-time = "2026-12-01T09:38:28.314Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/47/20/9cae605f31522831fdda12161c543b011295177d5179dcf48b3f3d89913c/opentelemetry_api-1.45.3-py3-none-any.whl", hash = "sha256:7b9fcabfdfda5167446caa86641f085915fc1eb7ea9cbd23038c861f6a3c02bf", size = 60336, upload-time = "2026-12-01T09:38:07.013Z" },
+]
+
+[[package]]
 name = "packaging"
 version = "26.3"
 source = { registry = "https://pypi.org/simple" }
@@ -804,11 +820,12 @@ wheels = [
 ]
 
 [[package]]
-name = "syntara-node-http-request"
+name = "syntara-node-aap-job"
 version = "0.1.0"
-source = { editable = "http-request" }
+source = { editable = "aap-job" }
 dependencies = [
     { name = "httpx" },
+    { name = "pydantic" },
     { name = "pyyaml" },
     { name = "syntara-plugin-contracts" },
 ]
@@ -816,8 +833,58 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
+    { name = "pydantic", specifier = ">=2.10" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "syntara-plugin-contracts", specifier = ">=0.1.0a6" },
+    { name = "syntara-plugin-contracts", specifier = "==0.1.0a9" },
+]
+
+[[package]]
+name = "syntara-node-aap-wf"
+version = "0.1.0"
+source = { editable = "aap-wf" }
+dependencies = [
+    { name = "httpx" },
+    { name = "pyyaml" },
+    { name = "syntara-plugin-contracts" },
+    { name = "syntara-runtime-server" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "syntara-plugin-contracts", specifier = ">=0.1.0a9" },
+    { name = "syntara-runtime-server", editable = "runtime-common" },
+]
+
+[[package]]
+name = "syntara-node-ao-task-agent"
+version = "0.1.0"
+source = { editable = "ao-task-agent" }
+dependencies = [
+    { name = "syntara-plugin-contracts" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "syntara-plugin-contracts", specifier = "==0.1.0a9" }]
+
+[[package]]
+name = "syntara-node-http-request"
+version = "0.1.0"
+source = { editable = "http-request" }
+dependencies = [
+    { name = "httpx" },
+    { name = "pyyaml" },
+    { name = "syntara-plugin-contracts" },
+    { name = "syntara-runtime-server" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "syntara-plugin-contracts", specifier = ">=0.1.0a9" },
+    { name = "syntara-runtime-server", editable = "runtime-common" },
 ]
 
 [[package]]
@@ -827,43 +894,57 @@ source = { editable = "script-runtime" }
 dependencies = [
     { name = "pyyaml" },
     { name = "syntara-plugin-contracts" },
+    { name = "syntara-runtime-server" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "syntara-plugin-contracts", specifier = ">=0.1.0a6" },
+    { name = "syntara-plugin-contracts", specifier = ">=0.1.0a8" },
+    { name = "syntara-runtime-server", editable = "runtime-common" },
 ]
 
 [[package]]
 name = "syntara-plugin-contracts"
-version = "0.1.0a6"
+version = "0.1.0a9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "grpcio" },
     { name = "jsonschema" },
+    { name = "opentelemetry-api" },
     { name = "protobuf" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "referencing" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e1/3b/e1b9880d6c46ae2374686d4fe82ed78beb135cd04ab721ced0e0ac944747/syntara_plugin_contracts-0.1.0a6.tar.gz", hash = "sha256:0f3b84e22cc8ec03fa1b59b353fcef268f93df8f88af119593732e0ccced8c9f", size = 114825, upload-time = "2026-11-17T22:04:07.031Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/68/43/a8b45862deb50c4cae90669825dda0b0f03740eb3c0445ef2c07d0630d56/syntara_plugin_contracts-0.1.0a9.tar.gz", hash = "sha256:691342c13324bc6964d9c06015543865451de6748e7ea9cded8d2698126bbea2", size = 158313, upload-time = "2026-12-02T20:47:38.374Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/dd/34/cde0e62ae0ce063891f661c18ce2b605e8a528648f43d07a09b934eb65d7/syntara_plugin_contracts-0.1.0a6-py3-none-any.whl", hash = "sha256:95d49c6d328227948e58189b8420da2bf4ae75010bf024cd7ebaf0969813805b", size = 161827, upload-time = "2026-11-17T22:04:05.749Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/ec/ba520b033a544362a32ef8e2bdc3aac9c2a5d6ba7e95e244661cd827c03b/syntara_plugin_contracts-0.1.0a9-py3-none-any.whl", hash = "sha256:48e1349912aa5531e4d55ed6b6f04c2ab438dfcb3e26aa9ccb95906fb1763c88", size = 210043, upload-time = "2026-12-02T20:47:36.666Z" },
 ]
 
 [[package]]
 name = "syntara-plugin-sdk"
-version = "0.1.0a6"
+version = "0.1.0a9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pyyaml" },
     { name = "syntara-plugin-contracts" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/85/7a/09d7d26b63bd76eebe03232a3a6f65003d6b5311ec28946e0570e628cafb/syntara_plugin_sdk-0.1.0a6.tar.gz", hash = "sha256:4b7bfc28636d400a72d4c4481b5464a6b49b9138d0e6557fcf47471f24c2a1b0", size = 150685, upload-time = "2026-11-17T22:04:30.436Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4a/89/430c12ccaf5b532e588847afc624b6c2c569f52f0ff3177e2d8c03dec348/syntara_plugin_sdk-0.1.0a9.tar.gz", hash = "sha256:db7e3663709501eda611875d04c6d0feb5b2959049f75e87542fc1894e647b8e", size = 172924, upload-time = "2026-12-02T20:48:01.814Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8d/b7/0a00c8c4d588cfaa1a427250e2196d3b977e43e720f79a16bd8c7b8445a7/syntara_plugin_sdk-0.1.0a6-py3-none-any.whl", hash = "sha256:6ef4eef69912698b76467e9a291ec85b46baadccbbbfe9fd8add7276c91c20d0", size = 172065, upload-time = "2026-11-17T22:04:29.038Z" },
+    { url = "https://files.pythonhosted.org/packages/c4/da/61d47dbdfaaba86693e4334d17c95ddc9a3383aad02a6e4c028626335828/syntara_plugin_sdk-0.1.0a9-py3-none-any.whl", hash = "sha256:ab923f71fdec132735b64724a093a6b42648f17044376678d4a640aa01794432", size = 196247, upload-time = "2026-12-02T20:48:00.454Z" },
 ]
+
+[[package]]
+name = "syntara-runtime-server"
+version = "0.1.0"
+source = { editable = "runtime-common" }
+dependencies = [
+    { name = "syntara-plugin-contracts" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "syntara-plugin-contracts", specifier = ">=0.1.0a8" }]
 
 [[package]]
 name = "syntara-step-types"
@@ -888,7 +969,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "syntara-plugin-contracts", specifier = ">=0.1.0a6" }]
+requires-dist = [{ name = "syntara-plugin-contracts", specifier = ">=0.1.0a8" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -900,7 +981,7 @@ dev = [
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "respx", specifier = ">=0.22" },
     { name = "ruff", specifier = "==0.14.3" },
-    { name = "syntara-plugin-sdk", specifier = ">=0.1.0a6" },
+    { name = "syntara-plugin-sdk", specifier = ">=0.1.0a9" },
     { name = "types-pyyaml", specifier = ">=6.0" },
 ]
 

@@ -7,7 +7,10 @@ __pycache__/
 /.test-artifacts/
 /test-results/
 /http-request/dist/
+/aap-job/dist/
 /script-python/dist/
 /script-bash/dist/
 .coverage
 /coverage.xml
+/aap-wf/dist/
+/dist/

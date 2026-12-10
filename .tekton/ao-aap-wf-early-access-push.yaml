@@ -5,23 +5,24 @@ metadata:
   annotations:
     build.appstudio.openshift.io/repo: '{{source_url}}?rev={{revision}}'
     build.appstudio.redhat.com/commit_sha: '{{revision}}'
-    build.appstudio.redhat.com/pull_request_number: '{{pull_request_number}}'
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
     pipelinesascode.tekton.dev/cancel-in-progress: 'true'
     pipelinesascode.tekton.dev/max-keep-runs: '3'
     pipelinesascode.tekton.dev/on-cel-expression: >-
-      event == "pull_request" && target_branch == "early-access" &&
+      event == "push" && target_branch == "early-access" &&
       files.all.exists(x,
-        x.startsWith("http-request/") ||
+        x.startsWith("aap-wf/") ||
         x == "pyproject.toml" ||
         x == "uv.lock" ||
-        ".tekton/ao-http-request-early-access-pull-request.yaml".pathChanged())
+        x == "rpms.in.yaml" ||
+        x == "rpms.lock.yaml" ||
+        ".tekton/ao-aap-wf-early-access-push.yaml".pathChanged())
   creationTimestamp: null
   labels:
     appstudio.openshift.io/application: ansible-automation-orchestrator-early-access
-    appstudio.openshift.io/component: ao-http-request-early-access
+    appstudio.openshift.io/component: ao-aap-wf-early-access
     pipelines.appstudio.openshift.io/type: build
-  name: ao-http-request-early-access-on-pull-request
+  name: ao-aap-wf-early-access-on-push
   namespace: nexus-tenant
 spec:
   params:
@@ -30,11 +31,9 @@ spec:
     - name: revision
       value: '{{revision}}'
     - name: output-image
-      value: quay.io/redhat-user-workloads/nexus-tenant/ansible-automation-platform/ao-http-request-rhel9:on-pr-{{revision}}
-    - name: image-expires-after
-      value: 5d
+      value: quay.io/redhat-user-workloads/nexus-tenant/ansible-automation-platform/ao-aap-wf-rhel9:{{revision}}
     - name: dockerfile
-      value: http-request/Containerfile
+      value: aap-wf/Containerfile
     - name: path-context
       value: .
     - name: build-args
@@ -44,7 +43,9 @@ spec:
         - linux-c4xlarge/amd64
         - linux-c4xlarge/arm64
     - name: hermetic
-      value: 'false'
+      value: 'true'
+    - name: prefetch-input
+      value: '[{"type": "pip", "path": "aap-wf", "requirements_files": ["requirements-konflux.txt"], "requirements_build_files": ["requirements-build.txt"]}, {"type": "rpm", "path": "."}]'
   pipelineRef:
     params:
       - name: name
@@ -57,7 +58,7 @@ spec:
         value: quay-aap-ci-viewer
     resolver: bundles
   taskRunTemplate:
-    serviceAccountName: build-pipeline-ao-http-request-early-access
+    serviceAccountName: build-pipeline-ao-aap-wf-early-access
   workspaces:
     - name: git-auth
       secret:

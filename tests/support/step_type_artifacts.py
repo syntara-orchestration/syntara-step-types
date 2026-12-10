@@ -17,7 +17,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 ARTIFACTS = ROOT / ".test-artifacts"
 INVENTORY = ARTIFACTS / "build-inventory.json"
-PLUGINS = ("http-request", "script-python", "script-bash")
+PLUGINS = ("http-request", "script-python", "script-bash", "aap-wf", "ao-task-agent")
 _IMAGE_REFERENCE = re.compile(r"^(.+)@(sha256:[0-9a-f]{64})$")
 
 
@@ -176,6 +176,78 @@ def load_inventory(*, check_runtime: bool = True) -> dict[str, Any]:
         if entry.get("platform") != inventory.get("platform"):
             raise RuntimeError(f"{plugin} workload platform does not match the inventory.")
     return inventory
+
+
+def resolved_execution_for_plugin(
+    plugin: str,
+    inventory: dict[str, Any],
+) -> tuple[dict[str, Any], str]:
+    """Build the trusted runtime binding document from an SDK plugin archive."""
+    from syntara_plugin.contracts import registration_manifest
+
+    if plugin not in PLUGINS:
+        raise ValueError(f"Unknown SDK plugin: {plugin}")
+    entry = inventory["plugins"][plugin]
+    build_root = (ROOT / str(inventory["buildDirectory"])).resolve()
+    if not build_root.is_relative_to(ARTIFACTS.resolve()):
+        raise RuntimeError("The SDK build directory is outside the artifact root.")
+    plugin_archive = _inventory_path(
+        entry.get("pluginArchive"), f"{plugin} plugin archive", build_root
+    )
+    try:
+        with tarfile.open(plugin_archive, mode="r:*") as archive:
+            members = {member.name: member for member in archive.getmembers()}
+            index_member = members.get("index.json")
+            if index_member is None or not index_member.isfile():
+                raise RuntimeError(f"{plugin} plugin archive has no index.json.")
+            index_file = archive.extractfile(index_member)
+            if index_file is None:
+                raise RuntimeError(f"{plugin} plugin archive index.json cannot be read.")
+            index = json.loads(index_file.read())
+            descriptor = index["manifests"][0]
+            manifest_digest = descriptor["digest"].split(":", 1)[1]
+            manifest_member = members.get(f"blobs/sha256/{manifest_digest}")
+            if manifest_member is None or not manifest_member.isfile():
+                raise RuntimeError(f"{plugin} plugin archive manifest cannot be read.")
+            manifest_file = archive.extractfile(manifest_member)
+            if manifest_file is None:
+                raise RuntimeError(f"{plugin} plugin archive manifest cannot be read.")
+            artifact_manifest = json.loads(manifest_file.read())
+            descriptor_layer = next(
+                layer
+                for layer in artifact_manifest["layers"]
+                if layer["annotations"].get("org.opencontainers.image.title")
+                == "plugin.manifest.yaml"
+            )
+            layer_digest = descriptor_layer["digest"].split(":", 1)[1]
+            layer_member = members.get(f"blobs/sha256/{layer_digest}")
+            if layer_member is None or not layer_member.isfile():
+                raise RuntimeError(f"{plugin} plugin descriptor layer cannot be read.")
+            layer_file = archive.extractfile(layer_member)
+            if layer_file is None:
+                raise RuntimeError(f"{plugin} plugin descriptor layer cannot be read.")
+            plugin_descriptor = json.loads(layer_file.read())
+            if not isinstance(plugin_descriptor, dict):
+                raise RuntimeError(f"{plugin} plugin descriptor is not a JSON object.")
+    except (
+        KeyError,
+        IndexError,
+        OSError,
+        StopIteration,
+        tarfile.TarError,
+        json.JSONDecodeError,
+    ) as error:
+        raise RuntimeError(f"Could not read {plugin}'s SDK plugin descriptor.") from error
+
+    registered = registration_manifest(plugin_descriptor, entry["workloadId"])
+    steps = registered.get("steps")
+    if not isinstance(steps, dict) or len(steps) != 1:
+        raise RuntimeError(f"Expected one registered step revision for {plugin}.")
+    revision, binding = next(iter(steps.items()))
+    return (
+        {"bindings": [{"stepRevisionId": revision, "runtimeKind": "custom-runner", **binding}]},
+        revision,
+    )
 
 
 @contextmanager

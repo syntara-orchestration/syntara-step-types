@@ -2,22 +2,20 @@
 
 from __future__ import annotations
 
-import logging
-import signal
-from concurrent.futures import ThreadPoolExecutor
+import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-import grpc
 import yaml
 from syntara_plugin.runtime import (
     ActionStep,
     InstalledStepManifest,
     StepBindings,
     StepDescriptor,
-    add_container_runtime_service,
     step_registry_from_bindings,
 )
+from syntara_runtime_server import serve_container_runtime
 
 
 def create_bindings_for(
@@ -41,17 +39,19 @@ def create_bindings_for(
     return bindings
 
 
-def serve(step_identity: str, bindings: StepBindings) -> None:
-    logging.basicConfig(level=logging.INFO)
+def serve(
+    step_identity: str,
+    bindings: StepBindings,
+    *,
+    additional_runtime_components: Sequence[Mapping[str, str]] = (),
+) -> None:
     registry = step_registry_from_bindings(bindings)
-    server = grpc.server(ThreadPoolExecutor(max_workers=10))
-    add_container_runtime_service(server, registry)
-    server.add_insecure_port("0.0.0.0:50051")
-    server.start()
-    logging.info("Script step server started on 0.0.0.0:50051 (identity=%s)", step_identity)
-
-    def _shutdown(sig: int, frame: object) -> None:
-        server.stop(5)
-
-    signal.signal(signal.SIGTERM, _shutdown)
-    server.wait_for_termination()
+    runtime_component_declarations = (
+        {"name": "python", "executable": sys.executable},
+        *additional_runtime_components,
+    )
+    serve_container_runtime(
+        step_identity,
+        registry,
+        runtime_component_declarations=runtime_component_declarations,
+    )

@@ -15,3 +15,9 @@ spec:
           description: Container image built from this plugin's Containerfile.
           image:
             buildTarget: script-bash
+          runtime:
+            components:
+              - name: python
+                executable: /app/.venv/bin/python3.12
+              - name: bash
+                executable: /usr/bin/bash

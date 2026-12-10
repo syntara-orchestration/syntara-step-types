@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from syntara_plugin.contracts import CanonicalJsonError, canonical_json_bytes
+
 logger = logging.getLogger(__name__)
 
 SAFE_ENV_ALLOWLIST: frozenset[str] = frozenset(
@@ -33,16 +35,17 @@ SAFE_ENV_ALLOWLIST: frozenset[str] = frozenset(
     }
 )
 
-# SDK permits 1 MiB for entire serialized result. Limit per stream to account for:
-# - JSON encoding overhead (quotes, escaping: ~20%)
-# - Result envelope (field names, return_code, etc.: ~1-2KB)
-# - stdout_json field which may duplicate stdout content
-# - Two streams (stdout + stderr) plus potential stdout_json duplication
-# Conservative limit: (1048576 - 100000 reserve) / 3.5 ≈ 270KB per stream
+# Keep the established conservative default. Callers can request a larger
+# per-stream capture; the complete serialized output is bounded separately.
 DEFAULT_MAX_OUTPUT_BYTES = 276_480  # 270 KB per stream
-# Two streams x eight admitted invocations retain at most 16 MiB of raw output.
+# Two streams x eight admitted invocations retain at most 32 MiB of raw output.
 # Decoding and JSON serialization require additional bounded working memory.
-MAX_CAPTURE_BYTES = 1_048_576  # 1 MiB per stream
+MAX_CAPTURE_BYTES = 2_097_152  # 2048 KiB per stream
+MAX_SERIALIZED_RESULT_BYTES = 2_000_000
+_AGGREGATE_OUTPUT_TRUNCATION_NOTICE = (
+    "\n[Output truncated: combined serialized result exceeded "
+    f"{MAX_SERIALIZED_RESULT_BYTES} byte limit]"
+)
 MAX_ENV_VAR_LENGTH = 32768
 SCRIPT_CLEANUP_TERMINATE_TIMEOUT = 1.0
 SCRIPT_CLEANUP_KILL_TIMEOUT = 0.5
@@ -314,6 +317,59 @@ async def _execute_script_common(
             await _cleanup_process(process, process_group_id)
 
 
+def _utf8_prefix(value: str, byte_limit: int) -> str:
+    """Return the longest valid UTF-8 prefix that fits the byte limit."""
+    return value.encode("utf-8")[:byte_limit].decode("utf-8", errors="ignore")
+
+
+def _fit_serialized_result(
+    result: dict[str, Any],
+    *,
+    byte_limit: int = MAX_SERIALIZED_RESULT_BYTES,
+    notice: str = _AGGREGATE_OUTPUT_TRUNCATION_NOTICE,
+) -> dict[str, Any]:
+    """Trim combined stdout/stderr to the inline result budget when necessary."""
+    if len(canonical_json_bytes(result)) <= byte_limit:
+        return result
+
+    result = dict(result)
+    if "stdout_json" in result:
+        result["stdout_json"] = None
+        if len(canonical_json_bytes(result)) <= byte_limit:
+            return result
+
+    stdout = result["stdout"]
+    stderr = result["stderr"]
+    stdout_size = len(stdout.encode("utf-8"))
+    stderr_size = len(stderr.encode("utf-8"))
+    total_size = stdout_size + stderr_size
+
+    def candidate_for(retained_bytes: int) -> dict[str, Any]:
+        if total_size:
+            stdout_bytes = retained_bytes * stdout_size // total_size
+            stderr_bytes = retained_bytes - stdout_bytes
+        else:
+            stdout_bytes = 0
+            stderr_bytes = 0
+        candidate = dict(result)
+        candidate["stdout"] = _utf8_prefix(stdout, stdout_bytes)
+        candidate["stderr"] = _utf8_prefix(stderr, stderr_bytes) + notice
+        return candidate
+
+    low = 0
+    high = total_size
+    best = candidate_for(0)
+    while low <= high:
+        retained_bytes = (low + high) // 2
+        candidate = candidate_for(retained_bytes)
+        if len(canonical_json_bytes(candidate)) <= byte_limit:
+            best = candidate
+            low = retained_bytes + 1
+        else:
+            high = retained_bytes - 1
+    return best
+
+
 async def run_script_async(
     language: str,
     code: str,
@@ -357,22 +413,12 @@ async def run_script_async(
     if language == "python":
         final_result = {**result, "stdout_json": _parse_python_stdout_json(result["stdout"])}
 
-    # Validate complete serialized result size to prevent SDK ABI_VIOLATION (PR #8 review fix)
+    # Bound the complete result so it fits the SDK inline-result limit.
     # Use actual serialization instead of estimation to:
     # - Handle falsy JSON values correctly (0, False, [], "" are not counted as 0 bytes)
     # - Account for exact escaping overhead (control chars = 100%, not 20%)
     # - Handle all JSON types (int, bool, None, list, dict, str)
-    actual_size = len(json.dumps(final_result))
-
-    if actual_size > 1_048_576:  # 1 MiB SDK limit
-        raise ScriptExecutionError(
-            message=f"Script output too large: {actual_size} bytes (limit: 1 MiB)",
-            exit_code=-1,
-            stdout=result["stdout"][:1000],  # Truncate for error message
-            stderr=f"Output exceeded SDK result limit of 1 MiB (actual: {actual_size} bytes)",
-        )
-
-    return final_result
+    return _fit_serialized_result(final_result)
 
 
 def _build_script_command(language: str, code: str, cgroup_limit: int | None) -> list[str]:
@@ -391,13 +437,26 @@ def _parse_python_stdout_json(stdout: str) -> Any | None:
     if not stdout.strip():
         return None
 
-    with contextlib.suppress(json.JSONDecodeError):
-        parsed = json.loads(stdout)
-        if parsed is not None:
-            return parsed
+    parsed = _parse_canonical_json(stdout)
+    if parsed is not _UNSUPPORTED_JSON and parsed is not None:
+        return parsed
 
     lines = [line for line in stdout.strip().split("\n") if line.strip()]
     if lines:
-        with contextlib.suppress(json.JSONDecodeError):
-            return json.loads(lines[-1])
+        parsed = _parse_canonical_json(lines[-1])
+        if parsed is not _UNSUPPORTED_JSON and parsed is not None:
+            return parsed
     return None
+
+
+_UNSUPPORTED_JSON = object()
+
+
+def _parse_canonical_json(value: str) -> Any:
+    """Parse JSON only when its value has a supported canonical representation."""
+    try:
+        parsed = json.loads(value)
+        canonical_json_bytes(parsed)
+    except (CanonicalJsonError, ValueError, RecursionError):
+        return _UNSUPPORTED_JSON
+    return parsed

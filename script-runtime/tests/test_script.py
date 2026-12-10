@@ -2,7 +2,7 @@
 
 import pytest
 from syntara_node_script import BashScriptStep, PythonScriptStep, ScriptInput
-from syntara_plugin.runtime import ExecutionContext, FailureCode, StepFailure
+from syntara_plugin.runtime import ErrorCode, ExecutionContext, StepFailure
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def test_nonzero_exit_raises(bash_step: BashScriptStep, context: ExecutionContex
     inputs = ScriptInput(code="exit 3")
     with pytest.raises(StepFailure) as exc_info:
         bash_step.run(inputs, context)
-    assert exc_info.value.code == FailureCode.REMOTE_REJECTED.value
+    assert exc_info.value.code == ErrorCode.BUSINESS_RULE_FAILED.value
     assert not exc_info.value.retryable
 
 
@@ -71,18 +71,46 @@ def test_bash_stderr_on_error(bash_step: BashScriptStep, context: ExecutionConte
     inputs = ScriptInput(code="echo oops >&2; exit 1")
     with pytest.raises(StepFailure) as exc_info:
         bash_step.run(inputs, context)
-    assert exc_info.value.code == FailureCode.REMOTE_REJECTED.value
+    assert exc_info.value.code == ErrorCode.BUSINESS_RULE_FAILED.value
     assert "1" in exc_info.value.error_message
 
 
-def test_python_integer_json_precision(
+@pytest.mark.parametrize(
+    ("error", "expected_code"),
+    [
+        ("timeout", ErrorCode.TIMEOUT_EXCEEDED.value),
+        ("cancelled", ErrorCode.CANCELLED.value),
+    ],
+)
+def test_timeout_and_cancel_errors_use_structured_codes(
+    python_step: PythonScriptStep,
+    context: ExecutionContext,
+    error: str,
+    expected_code: str,
+) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    from syntara_node_script.executor import ScriptCancelledError, ScriptTimeoutError
+
+    exception = ScriptTimeoutError() if error == "timeout" else ScriptCancelledError()
+    with patch("syntara_node_script.run_script_async", new_callable=AsyncMock) as run_script:
+        run_script.side_effect = exception
+        with pytest.raises(StepFailure) as exc_info:
+            python_step.run(ScriptInput(code="pass"), context)
+
+    assert exc_info.value.code == expected_code
+
+
+def test_python_integer_outside_canonical_range_stays_in_raw_stdout(
     python_step: PythonScriptStep, context: ExecutionContext
 ) -> None:
+    raw_json = '{"id":1152921504606846977,"empty":null}'
     output = python_step.run(
-        ScriptInput(code='print(\'{"id":1152921504606846977,"empty":null}\')'),
+        ScriptInput(code=f"print('{raw_json}')"),
         context,
     )
-    assert output.stdout_json == {"id": 1152921504606846977, "empty": None}
+    assert output.stdout == raw_json + "\n"
+    assert output.stdout_json is None
 
 
 def test_script_language_is_fixed_by_plugin() -> None:
@@ -92,7 +120,7 @@ def test_script_language_is_fixed_by_plugin() -> None:
         ScriptInput(code="printf hello", language="bash")
 
 
-@pytest.mark.parametrize("limit", [0, 1_048_577, 1_073_741_824])
+@pytest.mark.parametrize("limit", [0, 2_097_153, 1_073_741_824])
 def test_capture_limits_rejected_by_model_and_installed_manifest(limit, context):
     from pathlib import Path
     from unittest.mock import patch
@@ -116,7 +144,7 @@ def test_capture_limits_rejected_by_model_and_installed_manifest(limit, context)
     spawn.assert_not_called()
 
 
-@pytest.mark.parametrize("limit", [1, 1_048_576])
+@pytest.mark.parametrize("limit", [1, 2_097_152])
 def test_capture_boundaries_are_accepted(limit, context):
     from pathlib import Path
 
@@ -132,7 +160,7 @@ def test_capture_boundaries_are_accepted(limit, context):
     assert result.output["stdout"] == "x"
 
 
-@pytest.mark.parametrize("limit", [0, 1_048_577])
+@pytest.mark.parametrize("limit", [0, 2_097_153])
 async def test_direct_executor_cannot_bypass_capture_ceiling(limit):
     import sys
     from unittest.mock import AsyncMock, patch
@@ -159,14 +187,95 @@ async def test_output_is_truncated_at_server_capture_ceiling():
     assert "Output truncated" in result["stderr"]
 
 
-async def test_serialized_result_limit_is_still_enforced():
+async def test_serialized_result_limit_truncates_output():
     from syntara_node_script.executor import (
         MAX_CAPTURE_BYTES,
-        ScriptExecutionError,
+        MAX_SERIALIZED_RESULT_BYTES,
         run_script_async,
     )
+    from syntara_plugin.contracts import canonical_json_bytes
 
-    with pytest.raises(ScriptExecutionError, match="Script output too large"):
-        await run_script_async(
-            "python", f"print('x' * {MAX_CAPTURE_BYTES})", {}, max_output_bytes=MAX_CAPTURE_BYTES
-        )
+    result = await run_script_async(
+        "python", f"print('x' * {MAX_CAPTURE_BYTES})", {}, max_output_bytes=MAX_CAPTURE_BYTES
+    )
+    assert len(canonical_json_bytes(result)) <= MAX_SERIALIZED_RESULT_BYTES
+    assert "combined serialized result exceeded" in result["stderr"]
+
+
+@pytest.mark.parametrize(
+    ("step", "code"),
+    [
+        (BashScriptStep(), "echo before; echo problem >&2; exit 7"),
+        (
+            PythonScriptStep(),
+            'import sys; print("before"); print("problem", file=sys.stderr); sys.exit(7)',
+        ),
+    ],
+)
+def test_failed_script_preserves_captured_output(step, code, context):
+    with pytest.raises(StepFailure) as error:
+        step.run(ScriptInput(code=code), context)
+    detail = error.value.error_result.model_dump()
+    assert detail["return_code"] == 7
+    assert detail["stdout"] == "before\n"
+    assert detail["stderr"] == "problem\n"
+    assert detail["code"] == "BUSINESS_RULE_FAILED"
+    assert detail["category"] == "business"
+    assert detail["retryable"] is False
+
+
+@pytest.mark.parametrize(
+    "stdout,stderr",
+    [
+        ("x" * 1100000, ""),
+        ("", "y" * 1100000),
+        ('"\\\n\x00' * 150000, "é😀" * 150000),
+        ("small", "complete"),
+    ],
+)
+def test_error_payload_budget(stdout, stderr):
+    from syntara_node_script import MAX_SERIALIZED_ERROR_BYTES, _script_error_result
+    from syntara_plugin.contracts import canonical_json_bytes
+
+    fields = dict(
+        message="Script exited with code 7",
+        code="BUSINESS_RULE_FAILED",
+        category="business",
+        retryable=False,
+        return_code=7,
+        stdout=stdout,
+        stderr=stderr,
+    )
+    error = _script_error_result(**fields).model_dump(mode="json")
+    assert len(canonical_json_bytes(error)) <= MAX_SERIALIZED_ERROR_BYTES
+    assert error["return_code"] == 7
+    assert error["retryable"] is False
+    if stdout == "small":
+        assert error["stdout"] == stdout
+        assert error["stderr"] == stderr
+    else:
+        assert "Output truncated" in error["stderr"]
+
+
+def test_error_payload_exact_boundary():
+    from syntara_node_script import MAX_SERIALIZED_ERROR_BYTES, _script_error_result
+    from syntara_plugin.contracts import canonical_json_bytes
+
+    fields = dict(
+        message="failure",
+        code="BUSINESS_RULE_FAILED",
+        category="business",
+        retryable=False,
+        return_code=7,
+        stdout="",
+        stderr="",
+    )
+    overhead = len(canonical_json_bytes(_script_error_result(**fields).model_dump(mode="json")))
+    fields["stdout"] = "x" * (MAX_SERIALIZED_ERROR_BYTES - overhead)
+    exact = _script_error_result(**fields).model_dump(mode="json")
+    assert len(canonical_json_bytes(exact)) == MAX_SERIALIZED_ERROR_BYTES
+    assert exact["stderr"] == ""
+    fields["stdout"] += "x"
+    over = _script_error_result(**fields).model_dump(mode="json")
+    assert len(canonical_json_bytes(over)) <= MAX_SERIALIZED_ERROR_BYTES
+    assert "Output truncated" in over["stderr"]

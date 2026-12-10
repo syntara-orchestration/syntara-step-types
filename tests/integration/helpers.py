@@ -3,10 +3,21 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 from syntara_plugin.runtime.protocol import container_pb2, container_pb2_grpc
+
+
+def copy_runtime_tls_material(paths: tuple[Path, ...], destination: Path) -> None:
+    """Copy fixture certificates with permissions readable by the workload UID."""
+    destination.mkdir(mode=0o755)
+    destination.chmod(0o755)
+    for source in paths:
+        copied = destination / source.name
+        copied.write_bytes(source.read_bytes())
+        copied.chmod(0o644)
 
 
 def execute_events(
@@ -17,7 +28,7 @@ def execute_events(
 ):
     """Yield ExecutionEvents from the bidi Execute stream.
 
-    Bidi protocol (contracts 0.1.0a6): the client opens the stream with the
+    Bidi protocol (contracts 0.1.0a9): the client opens the stream with the
     ExecuteRequest. A credential request fails the test: these steps declare
     no credentials, so the server is never expected to ask for one.
     """

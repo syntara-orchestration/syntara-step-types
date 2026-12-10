@@ -1,4 +1,5 @@
-FROM registry.access.redhat.com/ubi9/python-312:1 AS builder
+# Use explicit UBI 9.9 tags on this OpenShift-compatible base line.
+FROM registry.access.redhat.com/ubi9/python-312:9.9 AS builder
 
 USER 0
 WORKDIR /app
@@ -32,7 +33,11 @@ RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
             --requirement /app/requirements-konflux.txt; \
     fi
 
-FROM registry.access.redhat.com/ubi9/python-312-minimal:1 AS runtime
+FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9 AS runtime
+
+ARG PRODUCT_VERSION="2026.8"
+ARG RELEASE="1"
+ARG SOURCE_COMMIT=""
 
 USER 0
 WORKDIR /app
@@ -41,10 +46,34 @@ COPY LICENSE /licenses/LICENSE
 COPY --from=builder /app/.venv /app/.venv
 COPY script-bash/manifest.yaml /app/manifest.yaml
 COPY script-runtime/src /app/src
+COPY runtime-common/src/syntara_runtime_server /app/src/syntara_runtime_server
 
 ENV PATH="/app/.venv/bin:$PATH" \
-    PYTHONPATH="/app/src"
+    PYTHONPATH="/app/src" \
+    SYNTARA_RUNTIME_GRPC_ADDRESS=0.0.0.0:50051 \
+    SYNTARA_RUNTIME_GRPC_TLS_CERT=/run/secrets/runtime-grpc/server.crt \
+    SYNTARA_RUNTIME_GRPC_TLS_KEY=/run/secrets/runtime-grpc/server.key \
+    SYNTARA_RUNTIME_GRPC_TLS_CLIENT_CA=/run/secrets/runtime-grpc/client-ca.crt
 
 EXPOSE 50051
 USER 65532:65532
 ENTRYPOINT ["python3.12", "-m", "syntara_node_script.bash"]
+
+ENV DESCRIPTION="Bash script execution for Red Hat Ansible Automation Orchestrator" \
+    container=oci
+
+LABEL com.redhat.component="ansible-automation-orchestrator-bash-container" \
+      name="ansible-automation-platform/ao-bash-rhel9" \
+      version="${PRODUCT_VERSION}" \
+      release="${RELEASE}" \
+      cpe="cpe:/a:redhat:ansible_automation_orchestrator:${PRODUCT_VERSION}::el9" \
+      summary="${DESCRIPTION}" \
+      io.openshift.tags="automation,ansible,orchestrator,script,bash" \
+      io.k8s.display-name="Ansible Automation Orchestrator Bash Script" \
+      io.k8s.description="${DESCRIPTION}" \
+      maintainer="Ansible Automation Platform Productization Team" \
+      description="${DESCRIPTION}" \
+      vendor="Red Hat, Inc." \
+      vcs-ref="${SOURCE_COMMIT}" \
+      org.opencontainers.image.version="${PRODUCT_VERSION}" \
+      org.opencontainers.image.revision="${SOURCE_COMMIT}"

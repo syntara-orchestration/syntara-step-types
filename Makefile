@@ -1,6 +1,6 @@
-NODES := http-request script-python script-bash
-SDK_PLUGINS := http-request script-python script-bash
-PYTHON_PACKAGES := http-request script-runtime
+NODES := http-request script-python script-bash aap-wf ao-task-agent aap-job
+SDK_PLUGINS := http-request script-python script-bash aap-wf ao-task-agent aap-job
+PYTHON_PACKAGES := http-request script-runtime runtime-common aap-wf ao-task-agent aap-job
 CONTAINER_ENGINE ?= podman
 REGISTRY ?= localhost
 TAG ?= dev
@@ -25,7 +25,7 @@ lint:
 format:
 	$(UV) run --frozen ruff format .
 
-.PHONY: sync-script-runtime-build-requirements
+.PHONY: sync-aap-wf-build-requirements sync-script-runtime-build-requirements
 sync-script-runtime-build-requirements:
 	uvx --python 3.12 --from pybuild-deps==$(PYBUILD_DEPS_VERSION) pybuild-deps compile \
 		--generate-hashes -o script-runtime/requirements-build.txt \
@@ -87,7 +87,7 @@ check: lint typecheck test-unit
 .PHONY: sdk-plugin-check
 sdk-plugin-check:
 	@case "$(PLUGIN)" in \
-		http-request|script-python|script-bash) ;; \
+		http-request|script-python|script-bash|aap-wf|ao-task-agent|aap-job) ;; \
 		*) echo 'Set PLUGIN to one of: $(SDK_PLUGINS)'; exit 2 ;; \
 	esac
 
@@ -101,6 +101,9 @@ sdk-plugin-run: sdk-plugin-check
 		http-request) filter='.ok == true and .output.status_code == 200' ;; \
 		script-python) filter='.ok == true and .output.return_code == 0 and .output.stdout_json.result == 42' ;; \
 		script-bash) filter='.ok == true and .output.return_code == 0 and .output.stdout == "hello from bash\n"' ;; \
+		aap-job) echo "AAP job template run needs a live Controller and credential."; exit 2 ;; \
+		aap-wf) echo 'aap-wf: run smoke requires a reachable AAP gateway; covered by unit tests and integration suites (plan Step 6)'; exit 0 ;; \
+		ao-task-agent) echo 'AO Task Agent source execution requires AO host callbacks; build and run it through EP.'; exit 0 ;; \
 	esac; \
 	$(UV) run --frozen --all-packages --directory "$(PLUGIN)" syntara-plugin run --mode source --input-file example.json --json | jq -e "$$filter"
 
@@ -151,3 +154,27 @@ push-node-images:
 push-node-image:
 	@case " $(NODES) " in *" $(NODE) "*) ;; *) echo 'Unknown NODE: $(NODE)'; exit 2;; esac
 	$(CONTAINER_ENGINE) push $(REGISTRY)/syntara-node-$(NODE):$(TAG)
+
+.PHONY: sync-aap-wf-build-requirements
+sync-aap-wf-build-requirements:
+	uvx --python 3.12 --from pybuild-deps==$(PYBUILD_DEPS_VERSION) pybuild-deps compile \
+		--generate-hashes -o aap-wf/requirements-build.txt \
+		aap-wf/requirements-konflux.txt
+
+.PHONY: sync-aap-job-requirements
+sync-aap-job-requirements:
+	$(UV) export --locked --offline --package syntara-node-aap-job --no-dev \
+		--no-emit-workspace --no-annotate \
+		--output-file aap-job/requirements-konflux.txt
+
+.PHONY: sync-aap-job-build-requirements
+sync-aap-job-build-requirements:
+	uvx --python 3.12 --from pybuild-deps==$(PYBUILD_DEPS_VERSION) pybuild-deps compile \
+		--generate-hashes -o aap-job/requirements-build.txt \
+		aap-job/requirements-konflux.txt
+
+.PHONY: sync-http-build-requirements
+sync-http-build-requirements:
+	uvx --python 3.12 --from pybuild-deps==$(PYBUILD_DEPS_VERSION) pybuild-deps compile \
+		--generate-hashes -o http-request/requirements-build.txt \
+		http-request/requirements-konflux.txt

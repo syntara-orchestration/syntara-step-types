@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import socket
 from threading import Event, Thread
@@ -12,7 +13,7 @@ import pytest
 import respx
 from syntara_node_http_request import HttpInput, HttpMethod, HttpRequestStep
 from syntara_node_http_request.__main__ import create_bindings
-from syntara_plugin.runtime import ExecutionContext, FailureCode, StepFailure
+from syntara_plugin.runtime import ErrorCode, ExecutionContext, FailureCode, StepFailure
 from syntara_plugin.runtime.credential_callback import CallbackCredentialProvider
 from syntara_plugin.runtime.protocol import container_pb2
 
@@ -127,6 +128,164 @@ def test_http_request_reads_bearer_credential_from_sdk_callback(
     assert callback_replied.wait(timeout=1)
 
 
+@respx.mock
+def test_http_request_reads_basic_credential_from_sdk_callback(
+    step: HttpRequestStep, mock_dns
+) -> None:
+    create_bindings()
+
+    username = "mock-user"
+    password = "mock-password"
+    callback_requests: list[container_pb2.CredentialRequest] = []
+    provider: CallbackCredentialProvider
+
+    def mock_callback(request: container_pb2.CredentialRequest) -> None:
+        callback_requests.append(request)
+        response = container_pb2.CredentialResponse(
+            invocation_id=request.invocation_id,
+            request_id=request.request_id,
+            document_json=json.dumps(
+                {"auth_type": "basic", "basic_username": username, "basic_password": password}
+            ).encode(),
+        )
+        Thread(target=lambda: provider.receive(response), daemon=True).start()
+
+    provider = CallbackCredentialProvider(
+        invocation_id="basic-credential-invocation",
+        send=mock_callback,
+        cancellation=Event(),
+        timeout=5,
+    )
+    context = ExecutionContext(
+        invocation_id="basic-credential-invocation",
+        credential_provider=provider,
+    )._with_credentials(("syntara.http.credential",))
+    route = respx.get("https://93.184.216.34/secure").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+
+    try:
+        output = step.run(
+            HttpInput(url="https://example.com/secure", credential_name="syntara.http.credential"),
+            context,
+        )
+    finally:
+        provider.close()
+
+    expected_header = "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode("ascii")
+    assert output.body == {"ok": True}
+    assert route.calls[0].request.headers["authorization"] == expected_header
+    assert route.calls[0].request.headers.get_list("authorization") == [expected_header]
+    assert len(callback_requests) == 1
+    assert callback_requests[0].name == "syntara.http.credential"
+
+
+@respx.mock
+def test_api_key_credential_is_stripped_on_cross_origin_redirect(
+    step: HttpRequestStep, mock_dns
+) -> None:
+    api_key = "private-api-key"
+    callback_requests: list[container_pb2.CredentialRequest] = []
+    provider: CallbackCredentialProvider
+
+    def mock_callback(request: container_pb2.CredentialRequest) -> None:
+        callback_requests.append(request)
+        response = container_pb2.CredentialResponse(
+            invocation_id=request.invocation_id,
+            request_id=request.request_id,
+            document_json=json.dumps({"auth_type": "api_key", "api_key": api_key}).encode(),
+        )
+        Thread(target=lambda: provider.receive(response), daemon=True).start()
+
+    provider = CallbackCredentialProvider(
+        invocation_id="api-key-redirect-invocation",
+        send=mock_callback,
+        cancellation=Event(),
+        timeout=5,
+    )
+    context = ExecutionContext(
+        invocation_id="api-key-redirect-invocation",
+        runtime_context={"httpEndpoint": "https://example.com"},
+        credential_provider=provider,
+    )._with_credentials(("syntara.http.credential",))
+    seen: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == "/start":
+            return httpx.Response(302, headers={"location": "https://other.example/collect"})
+        return httpx.Response(200)
+
+    respx.route().mock(side_effect=respond)
+    try:
+        step.run(
+            HttpInput(
+                url="https://example.com/start",
+                credential_name="syntara.http.credential",
+                follow_redirects=True,
+            ),
+            context,
+        )
+    finally:
+        provider.close()
+
+    assert len(seen) == 2
+    assert seen[0].headers["host"] == "example.com"
+    assert seen[1].headers["host"] == "other.example"
+    assert seen[0].headers["x-api-key"] == api_key
+    assert "x-api-key" not in seen[1].headers
+    assert len(callback_requests) == 1
+    assert callback_requests[0].name == "syntara.http.credential"
+
+
+def test_http_request_reports_credential_callback_failure_as_terminal(
+    step: HttpRequestStep,
+) -> None:
+    callback_replied = Event()
+    provider: CallbackCredentialProvider
+
+    def mock_callback(request: container_pb2.CredentialRequest) -> None:
+        response = container_pb2.CredentialResponse(
+            invocation_id=request.invocation_id,
+            request_id=request.request_id,
+            error=container_pb2.CREDENTIAL_ERROR_UNAVAILABLE,
+        )
+
+        def deliver_response() -> None:
+            provider.receive(response)
+            callback_replied.set()
+
+        Thread(target=deliver_response, daemon=True).start()
+
+    provider = CallbackCredentialProvider(
+        invocation_id="credential-error-invocation",
+        send=mock_callback,
+        cancellation=Event(),
+        timeout=5,
+    )
+    context = ExecutionContext(
+        invocation_id="credential-error-invocation",
+        runtime_context={"httpEndpoint": "https://example.com"},
+        credential_provider=provider,
+    )._with_credentials(("syntara.http.credential",))
+
+    try:
+        with pytest.raises(StepFailure) as exc_info:
+            step.run(
+                HttpInput(
+                    url="https://example.com/secure",
+                    credential_name="syntara.http.credential",
+                ),
+                context,
+            )
+    finally:
+        provider.close()
+
+    assert exc_info.value.code == FailureCode.POLICY_DENIED.value
+    assert "credential is unavailable" in exc_info.value.error_message.lower()
+    assert callback_replied.wait(timeout=1)
+
+
 @pytest.mark.parametrize(
     "url",
     ["http://example.com/secure", "https://attacker.example/collect"],
@@ -207,7 +366,7 @@ def test_404_raises_non_retryable(
     respx.get("https://93.184.216.34/missing").mock(return_value=httpx.Response(404))
     with pytest.raises(StepFailure) as exc_info:
         step.run(HttpInput(url="https://example.com/missing"), context)
-    assert exc_info.value.code == FailureCode.REMOTE_REJECTED.value
+    assert exc_info.value.code == ErrorCode.BUSINESS_RULE_FAILED.value
     assert not exc_info.value.retryable
 
 
@@ -216,7 +375,7 @@ def test_503_raises_retryable(step: HttpRequestStep, context: ExecutionContext, 
     respx.get("https://93.184.216.34/flaky").mock(return_value=httpx.Response(503))
     with pytest.raises(StepFailure) as exc_info:
         step.run(HttpInput(url="https://example.com/flaky"), context)
-    assert exc_info.value.code == FailureCode.UPSTREAM_TRANSIENT.value
+    assert exc_info.value.code == ErrorCode.DEPENDENCY_FAILED.value
     assert exc_info.value.retryable
 
 
@@ -225,7 +384,7 @@ def test_429_raises_retryable(step: HttpRequestStep, context: ExecutionContext, 
     respx.get("https://93.184.216.34/limited").mock(return_value=httpx.Response(429))
     with pytest.raises(StepFailure) as exc_info:
         step.run(HttpInput(url="https://example.com/limited"), context)
-    assert exc_info.value.code == FailureCode.UPSTREAM_TRANSIENT.value
+    assert exc_info.value.code == ErrorCode.DEPENDENCY_FAILED.value
     assert exc_info.value.retryable
 
 

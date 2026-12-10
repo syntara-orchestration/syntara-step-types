@@ -7,15 +7,18 @@
 
 This document is the **reusable checklist** for moving an existing Automation
 Orchestrator (AO) executor onto a step-types container image that Execution
-Plane (EP) can run. It does **not** itself port agent/AAP steps; those follow
-the same steps when ready.
+Plane (EP) can run. The initial AO task agent Action is included as a separate
+milestone: AO prepares its payload and owns provider/MCP access, while the
+container runs the bounded agent loop through SDK host callbacks. The AAP
+job-template container port also lives in this repo; AO dispatch wiring remains
+a separate cutover.
 
 ## Ownership cheat-sheet
 
 | Layer | Owns | Does not own |
 |---|---|---|
 | **Step package (this repo)** | `plugin.yaml` / Action manifest, Pydantic models, `ActionStep.run()`, Containerfile, examples, unit/integration tests | Workflow catalog, Temporal, cluster scheduling |
-| **SDK (`syntara-plugin-sdk` / `syntara-plugin-contracts`)** | Manifest schemas (JSON Schema **2020-12**), `StandardOutputWrapper`, gRPC `syntara.container/v1alpha1`, CLI validate/run/build, harness | Product image publishing, AO expressions |
+| **SDK (`syntara-plugin-sdk` / `syntara-plugin-contracts`)** | Manifest schemas (JSON Schema **2020-12**), `StandardOutputWrapper`, runtime ABI `syntara.container/v1alpha2` (protobuf service path `v1alpha1`), CLI validate/run/build, harness | Product image publishing, AO expressions |
 | **Execution Plane** | `work.execute`, Health→Execute fence, result persist, cancel, `work.execute.completed` callback | Plugin discovery, step I/O schema validation, `${node.field}` evaluation |
 | **Automation Orchestrator** | Node `parameterSchema` / `resultSchema`, expression namespaces, image map, enable flags, `WorkExecute` submit, callback→Temporal, credential resolve policy | In-image step implementation |
 
@@ -74,6 +77,12 @@ when convenient):
   [src/ …]               # ActionStep[TIn, TOut] (+ shared runtime package if needed)
 ```
 
+The SDK runtime server can serve compiled revisions from a runtime config and
+registration manifest. Legacy images use the repository-level
+`runtime-common/src/syntara_runtime_server` package, which wraps the SDK
+`ContainerRuntimeService` with the shared mTLS listener; those images copy that
+module into their runtime image.
+
 Requirements:
 
 1. `apiVersion: syntara.io/v1alpha1`
@@ -84,12 +93,18 @@ Requirements:
 5. Declare each logical workload in `plugin.yaml` `spec.workloads.<id>` and its
    image options in `runtime-bindings.yaml`; build targets live under
    `build.workloads` in `syntara-plugin.yaml`
-6. Health must advertise the **exact** compiled revision AO will submit (target
-   state; today's `step_registry_from_bindings` images serve the static
-   identity, see [`runtime.md`](runtime.md)). The static identity
-   (`namespace.plugin.step`) is not that revision.
-7. Pin `syntara-plugin-contracts` to the same reviewed version as EP
-   (joint pin: **`0.1.0a6`**)
+6. Health must advertise the **exact** compiled revision AO will submit. The
+   AAP Job image uses the SDK resolved-revision path; images still using
+   `step_registry_from_bindings` serve the static identity (see
+   [`runtime.md`](runtime.md)). The static identity (`namespace.plugin.step`)
+   is not that revision.
+7. Pin `syntara-plugin-contracts` to a reviewed EP/workload compatibility pair.
+   The SDK runtime server path requires **`0.1.0a9`**; legacy images can retain
+   their reviewed pin while they use `runtime-common`.
+8. Use the SDK runtime server with a runtime config and packaged registration
+   manifest when serving resolved revisions. Legacy images can keep the shared
+   `runtime-common` listener. Both paths require mTLS, with the EP supplying the
+   per-attempt server certificate, private key, and client CA paths.
 
 Copy an existing plugin (`script-python` or `http-request`) rather than
 scaffolding from scratch unless the SDK `syntara-plugin init` path matches
@@ -166,9 +181,9 @@ make node-image NODE=<plugin> TAG=<tag>
 ```
 
 Confirm Health lists the revision Execute accepts (the compiled digest on the
-resolved-revision path, the static identity on today's
-`step_registry_from_bindings` images; see [`runtime.md`](runtime.md)), and
-Execute accepts the stripped inputs from the matrix.
+resolved-revision path, the static identity on images still using
+`step_registry_from_bindings`; see [`runtime.md`](runtime.md)), and Execute
+accepts the stripped inputs from the matrix.
 
 ### 7. Prove on Execution Plane
 
@@ -217,7 +232,8 @@ are **not** sufficient acceptance for a product cutover.
 | Script (python/bash) | Yes | Yes (golden path) | Reference implementation |
 | HTTP request | Yes | Not yet (in-process AO) | Next cutover — clone script spine |
 | Agentic | No | No (Agent Orchestrator async) | Special-case checklist later |
-| AAP job / workflow | No | No (Controller poll) | Hybrid possible; port Plugin/Action first |
+| AAP job template | Yes | No (Controller poll remains in AO) | Container port complete; wire host dispatch |
+| AAP workflow job template | No | No (Controller poll) | Hybrid possible; port Plugin/Action first |
 
 ## Related links
 

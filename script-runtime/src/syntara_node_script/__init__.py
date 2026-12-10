@@ -10,17 +10,20 @@ from pydantic import BaseModel, ConfigDict, Field
 from syntara_plugin.runtime import (
     ActionStep,
     ErrorCategory,
+    ErrorCode,
+    ErrorResult,
     ExecutionContext,
-    FailureCode,
     StepFailure,
 )
 
 from .executor import (
     DEFAULT_MAX_OUTPUT_BYTES,
     MAX_CAPTURE_BYTES,
+    MAX_SERIALIZED_RESULT_BYTES,
     ScriptCancelledError,
     ScriptExecutionError,
     ScriptTimeoutError,
+    _fit_serialized_result,
     run_script_async,
 )
 
@@ -42,7 +45,7 @@ class ScriptInput(BaseModel):
             f"Maximum bytes captured per output stream (1 to {MAX_CAPTURE_BYTES}). "
             "Output exceeding this limit is truncated. "
             f"Defaults to {DEFAULT_MAX_OUTPUT_BYTES} bytes (~270 KB per stream). "
-            "The combined serialized result must not exceed the 1 MiB SDK ABI limit."
+            f"The combined serialized result is limited to {MAX_SERIALIZED_RESULT_BYTES} bytes."
         ),
     )
 
@@ -63,6 +66,28 @@ class BashScriptOutput(ScriptOutput):
     pass
 
 
+class ScriptErrorResult(ErrorResult):
+    """A completed subprocess failure with its captured diagnostic output."""
+
+    return_code: int
+    stdout: str
+    stderr: str
+
+
+# The SDK error-result budget is smaller than its successful-output budget.
+MAX_SERIALIZED_ERROR_BYTES = 1_048_576
+
+
+def _script_error_result(**fields: Any) -> ScriptErrorResult:
+    error = ScriptErrorResult(**fields)
+    fitted = _fit_serialized_result(
+        error.model_dump(mode="json"),
+        byte_limit=MAX_SERIALIZED_ERROR_BYTES,
+        notice="\n[Output truncated: combined serialized error exceeded 1048576 byte limit]",
+    )
+    return ScriptErrorResult(**fitted)
+
+
 def _run_script[OutputT: ScriptOutput](
     language: Literal["python", "bash"],
     inputs: ScriptInput,
@@ -74,7 +99,7 @@ def _run_script[OutputT: ScriptOutput](
             1,
             "Script execution was cancelled before starting",
             "Script execution was cancelled before starting",
-            code=FailureCode.CANCELLED.value,
+            code=ErrorCode.CANCELLED.value,
             category=ErrorCategory.CANCELLED,
             retryable=False,
         )
@@ -85,7 +110,7 @@ def _run_script[OutputT: ScriptOutput](
             1,
             "Server busy: too many concurrent executions",
             "Server busy: too many concurrent executions",
-            code=FailureCode.UPSTREAM_TRANSIENT.value,
+            code=ErrorCode.RESOURCE_EXHAUSTED.value,
             category=ErrorCategory.DEPENDENCY,
             retryable=True,
         )
@@ -105,10 +130,15 @@ def _run_script[OutputT: ScriptOutput](
         raise StepFailure(
             1,
             message,
-            message,
-            code=FailureCode.REMOTE_REJECTED.value,
-            category=ErrorCategory.BUSINESS,
-            retryable=False,
+            error_result=_script_error_result(
+                message=message,
+                code=ErrorCode.BUSINESS_RULE_FAILED.value,
+                category=ErrorCategory.BUSINESS,
+                retryable=False,
+                return_code=exc.exit_code,
+                stdout=exc.stdout,
+                stderr=exc.stderr,
+            ),
         ) from exc
     except ScriptTimeoutError as exc:
         message = "Script execution timed out"
@@ -116,7 +146,7 @@ def _run_script[OutputT: ScriptOutput](
             1,
             message,
             message,
-            code=FailureCode.TIMEOUT.value,
+            code=ErrorCode.TIMEOUT_EXCEEDED.value,
             category=ErrorCategory.TIMEOUT,
             retryable=True,
         ) from exc
@@ -126,7 +156,7 @@ def _run_script[OutputT: ScriptOutput](
             1,
             message,
             message,
-            code=FailureCode.CANCELLED.value,
+            code=ErrorCode.CANCELLED.value,
             category=ErrorCategory.CANCELLED,
             retryable=False,
         ) from exc

@@ -1,0 +1,27 @@
+{
+  "apiVersion": "syntara.registration/v1alpha1",
+  "kind": "RegistrationManifest",
+  "plugin_revision_id": "sha256:429ba186efa73de72416d88040f8ba29aec9d13886d64055168b6e407c728893",
+  "runtime": {
+    "components": [
+      {
+        "executable": "/app/.venv/bin/python3.12",
+        "name": "python"
+      }
+    ]
+  },
+  "sdkVersion": "0.1.0-alpha.9",
+  "steps": {
+    "sha256:efd7918a1aac3e2202e3866e706d99973e32d6a9e25def64ea641f270599abdf": {
+      "abi": "syntara.container/v1alpha2",
+      "entryPoint": "syntara_node_ao_task_agent:AOTaskAgentStep",
+      "schemaDigests": {
+        "error": "sha256:54e5431ce455b8c4ec940d12700ed1be5be44d3cdd576f093f0ba301d5dbf423",
+        "input": "sha256:bfc227c023a89f75341772d20db825f667933551ae561348c2214c8e211ff10c",
+        "output": "sha256:fed2ace7f9e7f76894bfa70fd845ae8e19917aaf89f7232084b614fd935e67ff"
+      },
+      "stepIdentity": "syntara.ao-task-agent.ao-task-agent"
+    }
+  },
+  "workload": "ao-task-agent"
+}
