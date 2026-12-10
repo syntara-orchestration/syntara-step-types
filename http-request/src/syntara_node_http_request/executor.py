@@ -70,6 +70,50 @@ def _is_blocked_address(
     return not allow_private and (addr.is_private or addr.is_loopback)
 
 
+def _policy_denied(message: str) -> ContainerInvocationError:
+    return ContainerInvocationError(
+        FailureCode.POLICY_DENIED,
+        message,
+        retryable=False,
+        outcome="not_started",
+    )
+
+
+def _resolve_hostname(host: str, ace_host: str) -> list[Any]:
+    """Resolve a hostname, preserving transient DNS failures for retry."""
+    try:
+        addr_info = socket.getaddrinfo(ace_host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        if exc.errno == socket.EAI_AGAIN:
+            raise ContainerInvocationError(
+                FailureCode.UPSTREAM_TRANSIENT,
+                f"Temporary DNS failure for hostname: {host}",
+                retryable=True,
+                outcome="not_completed",
+            ) from exc
+        raise _policy_denied(f"Cannot resolve hostname: {host}") from exc
+    if not addr_info:
+        raise _policy_denied(f"No addresses resolved for hostname: {host}")
+    return addr_info
+
+
+def _pin_resolved_address(host: str, addr_info: list[Any], allow_private: bool) -> str | None:
+    """Reject unsafe DNS answers and return the first address to pin."""
+    pinned_ip: str | None = None
+    for _family, _, _, _, sockaddr in addr_info:
+        ip_str = str(sockaddr[0])
+        try:
+            addr = ipaddress.ip_address(ip_str)
+        except ValueError:
+            # Should not happen with getaddrinfo results, but be safe.
+            continue
+        if _is_blocked_address(addr, allow_private=allow_private):
+            raise _policy_denied(f"Hostname {host} resolves to blocked address: {ip_str}")
+        if pinned_ip is None:
+            pinned_ip = ip_str
+    return pinned_ip
+
+
 def _validate_url_no_ssrf(
     url: str,
     *,
@@ -84,12 +128,7 @@ def _validate_url_no_ssrf(
     """
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https"):
-        raise ContainerInvocationError(
-            FailureCode.POLICY_DENIED,
-            "URL must use http:// or https:// scheme.",
-            retryable=False,
-            outcome="not_started",
-        )
+        raise _policy_denied("URL must use http:// or https:// scheme.")
 
     # Use httpx.URL.host as the map key — httpx decodes punycode ACE to unicode,
     # matching what request.url.host returns in _pin_request_dns (consistent lookup).
@@ -99,91 +138,28 @@ def _validate_url_no_ssrf(
     host = httpx_url.host  # unicode, used as pinned_hosts map key
     ace_host = urlparse(str(httpx_url)).hostname or host  # ACE, used for getaddrinfo
     if not host:
-        raise ContainerInvocationError(
-            FailureCode.POLICY_DENIED,
-            "URL must specify a hostname.",
-            retryable=False,
-            outcome="not_started",
-        )
+        raise _policy_denied("URL must specify a hostname.")
     normalized_host = host.casefold().rstrip(".")
     allowed_host_names = {name.casefold().rstrip(".") for name in allowed_hosts}
     allow_private = normalized_host in allowed_host_names
     if normalized_host in _CLOUD_METADATA_HOSTNAMES or normalized_host.endswith(
         _KUBERNETES_INTERNAL_SUFFIX
     ):
-        raise ContainerInvocationError(
-            FailureCode.POLICY_DENIED,
-            f"Hostname is blocked by SSRF policy: {host}",
-            retryable=False,
-            outcome="not_started",
-        )
+        raise _policy_denied(f"Hostname is blocked by SSRF policy: {host}")
 
     # Try parsing as IP address first
     try:
         addr = ipaddress.ip_address(host)
         # The allowlist is for hostnames, never private IP literals.
         if _is_blocked_address(addr):
-            raise ContainerInvocationError(
-                FailureCode.POLICY_DENIED,
-                f"URL targets a blocked address: {host}",
-                retryable=False,
-                outcome="not_started",
-            )
+            raise _policy_denied(f"URL targets a blocked address: {host}")
         return url, None  # IP literal, no need to pin
     except ValueError:
         pass  # Not an IP literal, continue to DNS resolution
 
-    # Resolve hostname and check all resolved addresses.
-    # Use the ACE (punycode) form for portability across glibc and musl resolvers.
-    try:
-        addr_info = socket.getaddrinfo(ace_host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
-    except socket.gaierror as exc:
-        # EAI_AGAIN is the only genuinely transient resolver failure.
-        # EAI_NONAME / EAI_FAIL indicate permanent name resolution failure.
-        if exc.errno == socket.EAI_AGAIN:
-            # Temporary resolver failure - retryable
-            raise ContainerInvocationError(
-                FailureCode.UPSTREAM_TRANSIENT,
-                f"Temporary DNS failure for hostname: {host}",
-                retryable=True,
-                outcome="not_completed",
-            ) from exc
-        # Other errors (e.g., invalid hostname) are permanent
-        raise ContainerInvocationError(
-            FailureCode.POLICY_DENIED,
-            f"Cannot resolve hostname: {host}",
-            retryable=False,
-            outcome="not_started",
-        ) from exc
-
-    if not addr_info:
-        raise ContainerInvocationError(
-            FailureCode.POLICY_DENIED,
-            f"No addresses resolved for hostname: {host}",
-            retryable=False,
-            outcome="not_started",
-        )
-
-    # Check all resolved addresses and pick first valid one to pin
-    pinned_ip: str | None = None
-    for _family, _, _, _, sockaddr in addr_info:
-        ip_str = str(sockaddr[0])
-        try:
-            addr = ipaddress.ip_address(ip_str)
-            if _is_blocked_address(addr, allow_private=allow_private):
-                raise ContainerInvocationError(
-                    FailureCode.POLICY_DENIED,
-                    f"Hostname {host} resolves to blocked address: {ip_str}",
-                    retryable=False,
-                    outcome="not_started",
-                )
-            if pinned_ip is None:
-                pinned_ip = ip_str  # Pin first valid address
-        except ValueError:
-            # Should not happen with getaddrinfo results, but be safe
-            continue
-
-    return url, pinned_ip
+    # Use the ACE form for portability across glibc and musl resolvers.
+    addr_info = _resolve_hostname(host, ace_host)
+    return url, _pin_resolved_address(host, addr_info, allow_private)
 
 
 def _resolve_query_params(
