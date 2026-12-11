@@ -90,5 +90,3 @@ LABEL com.redhat.component="ansible-automation-orchestrator-aap-wf-container" \
 USER 65532:65532
 EXPOSE 50051
 ENTRYPOINT ["python3.12", "-m", "syntara_node_aap_wf"]
-
-# Trigger a post-merge image rebuild after enabling the Quay release mapping.

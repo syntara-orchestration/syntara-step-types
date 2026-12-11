@@ -35,13 +35,6 @@ All credential-based requests still pass through the same SSRF checks, redirect
 validation, response size limits, timeout handling, and cancellation behavior as
 requests with an explicit URL.
 
-Private and loopback addresses remain blocked by default. When Syntara dispatches
-an HTTP Action through the Execution Plane, it supplies its operator-managed
-`workflowHttpRequestAllowedHosts` policy in trusted runtime context. The Action
-allows private addresses only for exact hostnames in that policy. The host list
-is not an Action input; cloud metadata and `.svc.cluster.local` hostnames remain
-blocked, and redirects are validated against the same policy at every hop.
-
 ## Outputs
 
 | Field | Type | Description |

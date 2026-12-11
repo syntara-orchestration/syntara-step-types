@@ -60,7 +60,7 @@ The integration endpoint, TLS material, and credential are **not author
 inputs**. AO resolves the AAP integration and credential and supplies them
 through the SDK runtime: `runtime_context["aapEndpoint"]` (HTTPS gateway base
 URL), `runtime_context["aapVerifySsl"]`, optional
-`runtime_context["aapCaCertificate"]`, and the declared `syntara.aap.auth`
+`runtime_context["aapCaCertificate"]`, and the declared `syntara.aap.credential`
 document (token, or username + password — token wins, matching the in-process
 adapter's `resolve_aap_auth`). The step validates the endpoint and TLS settings
 before touching the credential; all AAP requests target that endpoint only.

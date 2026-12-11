@@ -56,5 +56,3 @@ ENV PATH="/app/.venv/bin:$PATH" \
 EXPOSE 50051
 USER 65532:65532
 ENTRYPOINT ["python3.12", "-m", "syntara_plugin.runtime.server"]
-
-# Trigger a post-merge image rebuild after enabling the Quay release mapping.

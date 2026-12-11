@@ -27,7 +27,7 @@ pytestmark = pytest.mark.integration
 
 _STEP_REVISION_ID = "syntara.aap.aap-wf"
 _RUNTIME_ABI = CONTAINER_ABI
-_CREDENTIAL = "syntara.aap.auth"
+_CREDENTIAL = "syntara.aap.credential"
 _PREFIX = "/api/controller/v2"
 
 
