@@ -45,6 +45,7 @@ _ERROR_CODES = {
     FailureCode.CANCELLED: "CANCELLED",
 }
 _HTTP_ENDPOINT_CONTEXT_KEY = "httpEndpoint"
+_HTTP_ALLOWED_HOSTS_CONTEXT_KEY = "workflowHttpRequestAllowedHosts"
 _HTTP_BEARER_RECIPE = "syntara.http.bearer"
 _HTTP_CREDENTIAL_RECIPE = "syntara.http.credential"
 
@@ -98,6 +99,21 @@ def _credential_failure(message: str) -> ContainerInvocationError:
         retryable=False,
         outcome="not_started",
     )
+
+
+def _allowed_http_hosts(context: ExecutionContext) -> frozenset[str]:
+    """Read the trusted AO host policy from runtime context, never action inputs."""
+    configured = context.runtime_context.get(_HTTP_ALLOWED_HOSTS_CONTEXT_KEY, [])
+    if not isinstance(configured, list) or any(
+        not isinstance(host, str) or not host.strip() for host in configured
+    ):
+        raise ContainerInvocationError(
+            FailureCode.POLICY_DENIED,
+            "The trusted HTTP host policy is invalid.",
+            retryable=False,
+            outcome="not_started",
+        )
+    return frozenset(host.casefold().rstrip(".") for host in configured)
 
 
 def _request_with_http_credential(inputs: HttpInput, context: ExecutionContext) -> HttpInput:
@@ -187,7 +203,11 @@ class HttpRequestStep(ActionStep[HttpInput, HttpOutput]):
                 request_inputs = _request_with_http_credential(inputs, context)
                 if not request_inputs.url:
                     raise _credential_failure("A request URL or Secret URL credential is required.")
-                return execute_http_request(request_inputs, context.cancellation)
+                return execute_http_request(
+                    request_inputs,
+                    context.cancellation,
+                    allowed_hosts=_allowed_http_hosts(context),
+                )
             except ContainerInvocationError as exc:
                 code = _ERROR_CODES.get(exc.code, "INTERNAL_ERROR")
                 category = _ERROR_CATEGORIES.get(exc.code, ErrorCategory.INTERNAL)
