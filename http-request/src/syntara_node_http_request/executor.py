@@ -7,6 +7,7 @@ import ipaddress
 import json
 import socket
 import time
+from collections.abc import Collection
 from http import HTTPStatus
 from threading import Event
 from typing import Any
@@ -23,27 +24,111 @@ from ._models import HttpInput, HttpOutput
 _MAX_RESPONSE_BYTES = 819_200  # 800 KB
 _RETRYABLE_STATUS = frozenset({429, 502, 503, 504})
 _MAX_REDIRECTS = 10
+_CLOUD_METADATA_IPS = frozenset(
+    {
+        "100.100.100.200",
+        "169.254.169.254",
+        "169.254.170.2",
+        "169.254.170.23",
+        "fd00:ec2::23",
+        "fd00:ec2::254",
+        "fe80::a9fe:a9fe",
+    }
+)
+_CLOUD_METADATA_IPV4_NETWORK = ipaddress.IPv4Network("169.254.0.0/16")
+_CLOUD_METADATA_HOSTNAMES = frozenset(
+    {"instance-data", "metadata", "metadata.amazonaws.com", "metadata.google.internal"}
+)
+_IPV4_UNSPECIFIED_NETWORK = ipaddress.IPv4Network("0.0.0.0/8")
+_KUBERNETES_INTERNAL_SUFFIX = ".svc.cluster.local"
 
 
-def _is_blocked_address(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+def _is_cloud_metadata_address(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Keep cloud metadata blocked even when its hostname is explicitly allowed."""
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    if str(addr) in _CLOUD_METADATA_IPS:
+        return True
+    return isinstance(addr, ipaddress.IPv4Address) and addr in _CLOUD_METADATA_IPV4_NETWORK
+
+
+def _is_blocked_address(
+    addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    *,
+    allow_private: bool = False,
+) -> bool:
     """Check if an IP address should be blocked by SSRF policy."""
-    return addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved
+    if (
+        _is_cloud_metadata_address(addr)
+        or addr.is_link_local
+        or addr.is_reserved
+        or addr.is_multicast
+    ):
+        return True
+    if isinstance(addr, ipaddress.IPv4Address) and addr in _IPV4_UNSPECIFIED_NETWORK:
+        return True
+    return not allow_private and (addr.is_private or addr.is_loopback)
 
 
-def _validate_url_no_ssrf(url: str) -> tuple[str, str | None]:
+def _policy_denied(message: str) -> ContainerInvocationError:
+    return ContainerInvocationError(
+        FailureCode.POLICY_DENIED,
+        message,
+        retryable=False,
+        outcome="not_started",
+    )
+
+
+def _resolve_hostname(host: str, ace_host: str) -> list[Any]:
+    """Resolve a hostname, preserving transient DNS failures for retry."""
+    try:
+        addr_info = socket.getaddrinfo(ace_host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        if exc.errno == socket.EAI_AGAIN:
+            raise ContainerInvocationError(
+                FailureCode.UPSTREAM_TRANSIENT,
+                f"Temporary DNS failure for hostname: {host}",
+                retryable=True,
+                outcome="not_completed",
+            ) from exc
+        raise _policy_denied(f"Cannot resolve hostname: {host}") from exc
+    if not addr_info:
+        raise _policy_denied(f"No addresses resolved for hostname: {host}")
+    return addr_info
+
+
+def _pin_resolved_address(host: str, addr_info: list[Any], allow_private: bool) -> str | None:
+    """Reject unsafe DNS answers and return the first address to pin."""
+    pinned_ip: str | None = None
+    for _family, _, _, _, sockaddr in addr_info:
+        ip_str = str(sockaddr[0])
+        try:
+            addr = ipaddress.ip_address(ip_str)
+        except ValueError:
+            # Should not happen with getaddrinfo results, but be safe.
+            continue
+        if _is_blocked_address(addr, allow_private=allow_private):
+            raise _policy_denied(f"Hostname {host} resolves to blocked address: {ip_str}")
+        if pinned_ip is None:
+            pinned_ip = ip_str
+    return pinned_ip
+
+
+def _validate_url_no_ssrf(
+    url: str,
+    *,
+    allowed_hosts: Collection[str] = (),
+) -> tuple[str, str | None]:
     """Reject URLs targeting private, link-local, loopback, or non-HTTP schemes.
 
-    Validates both IP literals and resolves hostnames to check all addresses.
+    Validates both IP literals and resolves hostnames to check all addresses. Private
+    addresses are permitted only when the hostname exactly matches trusted runtime
+    policy supplied by Syntara; metadata and Kubernetes service addresses stay blocked.
     Returns (validated_url, pinned_ip) where pinned_ip should be used for the connection.
     """
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https"):
-        raise ContainerInvocationError(
-            FailureCode.POLICY_DENIED,
-            "URL must use http:// or https:// scheme.",
-            retryable=False,
-            outcome="not_started",
-        )
+        raise _policy_denied("URL must use http:// or https:// scheme.")
 
     # Use httpx.URL.host as the map key — httpx decodes punycode ACE to unicode,
     # matching what request.url.host returns in _pin_request_dns (consistent lookup).
@@ -53,78 +138,28 @@ def _validate_url_no_ssrf(url: str) -> tuple[str, str | None]:
     host = httpx_url.host  # unicode, used as pinned_hosts map key
     ace_host = urlparse(str(httpx_url)).hostname or host  # ACE, used for getaddrinfo
     if not host:
-        raise ContainerInvocationError(
-            FailureCode.POLICY_DENIED,
-            "URL must specify a hostname.",
-            retryable=False,
-            outcome="not_started",
-        )
+        raise _policy_denied("URL must specify a hostname.")
+    normalized_host = host.casefold().rstrip(".")
+    allowed_host_names = {name.casefold().rstrip(".") for name in allowed_hosts}
+    allow_private = normalized_host in allowed_host_names
+    if normalized_host in _CLOUD_METADATA_HOSTNAMES or normalized_host.endswith(
+        _KUBERNETES_INTERNAL_SUFFIX
+    ):
+        raise _policy_denied(f"Hostname is blocked by SSRF policy: {host}")
 
     # Try parsing as IP address first
     try:
         addr = ipaddress.ip_address(host)
+        # The allowlist is for hostnames, never private IP literals.
         if _is_blocked_address(addr):
-            raise ContainerInvocationError(
-                FailureCode.POLICY_DENIED,
-                f"URL targets a blocked address: {host}",
-                retryable=False,
-                outcome="not_started",
-            )
+            raise _policy_denied(f"URL targets a blocked address: {host}")
         return url, None  # IP literal, no need to pin
     except ValueError:
         pass  # Not an IP literal, continue to DNS resolution
 
-    # Resolve hostname and check all resolved addresses.
-    # Use the ACE (punycode) form for portability across glibc and musl resolvers.
-    try:
-        addr_info = socket.getaddrinfo(ace_host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
-    except socket.gaierror as exc:
-        # EAI_AGAIN is the only genuinely transient resolver failure.
-        # EAI_NONAME / EAI_FAIL indicate permanent name resolution failure.
-        if exc.errno == socket.EAI_AGAIN:
-            # Temporary resolver failure - retryable
-            raise ContainerInvocationError(
-                FailureCode.UPSTREAM_TRANSIENT,
-                f"Temporary DNS failure for hostname: {host}",
-                retryable=True,
-                outcome="not_completed",
-            ) from exc
-        # Other errors (e.g., invalid hostname) are permanent
-        raise ContainerInvocationError(
-            FailureCode.POLICY_DENIED,
-            f"Cannot resolve hostname: {host}",
-            retryable=False,
-            outcome="not_started",
-        ) from exc
-
-    if not addr_info:
-        raise ContainerInvocationError(
-            FailureCode.POLICY_DENIED,
-            f"No addresses resolved for hostname: {host}",
-            retryable=False,
-            outcome="not_started",
-        )
-
-    # Check all resolved addresses and pick first valid one to pin
-    pinned_ip: str | None = None
-    for _family, _, _, _, sockaddr in addr_info:
-        ip_str = str(sockaddr[0])
-        try:
-            addr = ipaddress.ip_address(ip_str)
-            if _is_blocked_address(addr):
-                raise ContainerInvocationError(
-                    FailureCode.POLICY_DENIED,
-                    f"Hostname {host} resolves to blocked address: {ip_str}",
-                    retryable=False,
-                    outcome="not_started",
-                )
-            if pinned_ip is None:
-                pinned_ip = ip_str  # Pin first valid address
-        except ValueError:
-            # Should not happen with getaddrinfo results, but be safe
-            continue
-
-    return url, pinned_ip
+    # Use the ACE form for portability across glibc and musl resolvers.
+    addr_info = _resolve_hostname(host, ace_host)
+    return url, _pin_resolved_address(host, addr_info, allow_private)
 
 
 def _resolve_query_params(
@@ -260,13 +295,14 @@ def _origin(url: httpx.URL) -> tuple[str, str, int]:
 class _PinnedTransport(httpx.AsyncBaseTransport):
     """Pin connections without exposing IP URLs to HTTPX's cookies and redirects."""
 
-    def __init__(self) -> None:
+    def __init__(self, allowed_hosts: Collection[str] = ()) -> None:
         # Separate pools prevent TLS connections being reused between logical
         # origins that happen to resolve to the same IP address.
         self._transports: dict[tuple[str, str, int], httpx.AsyncHTTPTransport] = {}
+        self._allowed_hosts = frozenset(allowed_hosts)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        _, pinned_ip = _validate_url_no_ssrf(str(request.url))
+        _, pinned_ip = _validate_url_no_ssrf(str(request.url), allowed_hosts=self._allowed_hosts)
         pins = {request.url.host: pinned_ip} if pinned_ip else {}
         if not pins:
             # Only IP literals may be sent without a DNS pin.
@@ -319,8 +355,12 @@ async def _wait_for_cancellation(cancellation: Event) -> None:
         await asyncio.sleep(0.05)
 
 
-async def _execute_cancellable(inputs: HttpInput, cancellation: Event) -> HttpOutput:
-    execution = asyncio.create_task(_execute_http_request(inputs))
+async def _execute_cancellable(
+    inputs: HttpInput,
+    cancellation: Event,
+    allowed_hosts: Collection[str],
+) -> HttpOutput:
+    execution = asyncio.create_task(_execute_http_request(inputs, allowed_hosts))
     cancelled = asyncio.create_task(_wait_for_cancellation(cancellation))
     try:
         await asyncio.wait((execution, cancelled), return_when=asyncio.FIRST_COMPLETED)
@@ -338,7 +378,12 @@ async def _execute_cancellable(inputs: HttpInput, cancellation: Event) -> HttpOu
         await asyncio.gather(execution, cancelled, return_exceptions=True)
 
 
-def execute_http_request(inputs: HttpInput, cancellation: Event | None = None) -> HttpOutput:
+def execute_http_request(
+    inputs: HttpInput,
+    cancellation: Event | None = None,
+    *,
+    allowed_hosts: Collection[str] = (),
+) -> HttpOutput:
     """Run the async HTTP operation from the synchronous SDK execution hook."""
     if cancellation is not None and cancellation.is_set():
         raise ContainerInvocationError(
@@ -348,11 +393,13 @@ def execute_http_request(inputs: HttpInput, cancellation: Event | None = None) -
             outcome="not_started",
         )
     if cancellation is None:
-        return asyncio.run(_execute_http_request(inputs))
-    return asyncio.run(_execute_cancellable(inputs, cancellation))
+        return asyncio.run(_execute_http_request(inputs, allowed_hosts))
+    return asyncio.run(_execute_cancellable(inputs, cancellation, allowed_hosts))
 
 
-async def _execute_http_request(inputs: HttpInput) -> HttpOutput:
+async def _execute_http_request(
+    inputs: HttpInput, allowed_hosts: Collection[str] = ()
+) -> HttpOutput:
     """Make a bounded, SSRF-safe HTTP request and return structured output."""
     request_url = inputs.url
     if not request_url:
@@ -371,7 +418,9 @@ async def _execute_http_request(inputs: HttpInput) -> HttpOutput:
 
     start = time.time()
     try:
-        async with httpx.AsyncClient(transport=_PinnedTransport(), trust_env=False) as client:
+        async with httpx.AsyncClient(
+            transport=_PinnedTransport(allowed_hosts), trust_env=False
+        ) as client:
             # Build initial request
             request = client.build_request(
                 method=inputs.method.value,

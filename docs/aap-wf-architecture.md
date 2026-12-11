@@ -141,12 +141,12 @@ Credentials never appear as step input and never transit author-controlled
 fields.
 
 1. AO resolves the node's AAP credential and passes a **credential binding**
-   (recipe `syntara.aap.credential`) with the invocation — never the secret.
+   (recipe `syntara.aap.auth`) with the invocation — never the secret.
 2. The EP worker calls back to AO's `credential.resolve.workload` command to
    resolve the document (mTLS, CN-checked). Empty injector values are dropped.
 3. The container receives the bounded document (≤1 MiB, traversal-capped)
    through the SDK credential callback and reads it via
-   `context.credential("syntara.aap.credential").read()`.
+   `context.credential("syntara.aap.auth").read()`.
 4. The integration endpoint and TLS material arrive via `runtime_context`
    (`aapEndpoint`, `aapVerifySsl`, `aapCaCertificate`) and are **validated
    before any credential access**: HTTPS only, bare origin, no

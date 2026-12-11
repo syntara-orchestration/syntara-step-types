@@ -47,7 +47,7 @@ def _credential_context(
     runtime_context: dict[str, Any] | None = None,
     partial_result_reporter: Callable[[Mapping[str, Any], bool], None] | None = None,
 ) -> ExecutionContext:
-    """Build an ExecutionContext whose syntara.aap.credential resolves to ``document``."""
+    """Build an ExecutionContext whose syntara.aap.auth resolves to ``document``."""
     provider: CallbackCredentialProvider
 
     def mock_callback(request: container_pb2.CredentialRequest) -> None:
