@@ -313,7 +313,9 @@ class AOTaskAgentStep(ActionStep[AOTaskAgentInput, AOTaskAgentOutput]):
                 tool_trace,
             )
             if has_tool_calls:
-                graph_steps += 1  # A tool execution round occupied one graph node before containerization.
+                graph_steps += (
+                    1  # A tool execution round occupied one graph node before containerization.
+                )
                 continue
 
             content, metadata, final_response_metadata, turn_index = _finalize_response(
