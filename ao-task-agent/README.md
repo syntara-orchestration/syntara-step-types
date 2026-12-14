@@ -10,11 +10,13 @@ usage, and the persisted invocation result. The workload receives extracted
 file context as message text and does not fetch uploaded files.
 
 The workload returns the final content, the model calls' provider usage, and a
-bounded tool trace. It does not persist intermediate state or retry an uncertain
-host operation. The agent loop has no fixed model-call or tool-call count; it
-runs until the model returns a final answer, the invocation is cancelled, or
-the workload timeout is reached. AO treats a failed invocation as terminal for
-this first iteration.
+tool trace that truncates each tool result at the previous AO limit. It does not
+persist intermediate state or retry an uncertain host operation. It preserves
+the 25-step recursion limit used by the previous LangGraph implementation. The
+25-step budget counts the initial routing step, each model turn, and each tool
+execution round; there are no separate model-call or tool-call quotas.
+Cancellation and the workload timeout also end execution. AO treats a failed
+invocation as terminal for this first iteration.
 
 For compatibility with older AO deployments, the action accepts the legacy
 `max_model_calls` input but ignores it.

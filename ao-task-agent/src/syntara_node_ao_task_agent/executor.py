@@ -11,16 +11,9 @@ from syntara_plugin.runtime import ActionStep, ExecutionContext
 
 from ._models import AOTaskAgentInput, AOTaskAgentOutput
 
-_MAX_TRACE_INPUT_CHARS = 2_048
-_MAX_TRACE_TOOL_OUTPUT_CHARS = 5_000
-
-
-def _trace_tool_input(arguments: dict[str, Any]) -> dict[str, Any]:
-    """Keep persisted traces bounded while the full arguments go to AO."""
-    encoded = json.dumps(arguments, ensure_ascii=False, separators=(",", ":"))
-    if len(encoded) <= _MAX_TRACE_INPUT_CHARS:
-        return arguments
-    return {"truncated": True, "preview": encoded[:_MAX_TRACE_INPUT_CHARS]}
+# Match LangGraph's pre-container default recursion limit.
+_MAX_AGENT_GRAPH_STEPS = 25
+_MAX_TRACE_TOOL_OUTPUT_CHARS = 10_000
 
 
 def _execute_tool_call(
@@ -54,7 +47,7 @@ def _execute_tool_call(
         {
             "type": "tool_call",
             "tool_name": name,
-            "tool_input": _trace_tool_input(arguments),
+            "tool_input": arguments,
             "call_id": call_id,
             "content": f"Calling {name}",
             "timestamp": datetime.now(UTC).isoformat(),
@@ -70,6 +63,10 @@ def _execute_tool_call(
         }
     )
     result_content = result.get("content", "")
+    tool_output = str(result_content)
+    trace_tool_output = tool_output
+    if len(trace_tool_output) > _MAX_TRACE_TOOL_OUTPUT_CHARS:
+        trace_tool_output = trace_tool_output[:_MAX_TRACE_TOOL_OUTPUT_CHARS] + "... [truncated]"
     messages.append(
         {
             "role": "tool",
@@ -80,12 +77,11 @@ def _execute_tool_call(
         }
     )
     tools_used.append(name)
-    tool_output = str(result_content)
     tool_trace.append(
         {
             "type": "tool_result",
             "tool_name": name,
-            "tool_output": tool_output[:_MAX_TRACE_TOOL_OUTPUT_CHARS],
+            "tool_output": trace_tool_output,
             "status": "failed" if result.get("is_error") else "success",
             "call_id": call_id,
             "content": tool_output[:200],
@@ -99,6 +95,7 @@ def _execute_tool_calls(
     context: ExecutionContext,
     response: dict[str, Any],
     turn_index: int,
+    graph_steps: int,
     model_started_at: float,
     messages: list[dict[str, Any]],
     tools_used: list[str],
@@ -110,6 +107,10 @@ def _execute_tool_calls(
         raise RuntimeError("AO returned an invalid model response.")
     if not tool_calls:
         return False
+    if graph_steps >= _MAX_AGENT_GRAPH_STEPS:
+        raise RuntimeError(
+            f"Agent reached the {_MAX_AGENT_GRAPH_STEPS}-step recursion limit before executing tool calls."
+        )
 
     reasoning = response.get("content")
     if isinstance(reasoning, str) and reasoning.strip():
@@ -117,7 +118,7 @@ def _execute_tool_calls(
             {
                 "type": "reasoning",
                 "timestamp": datetime.now(UTC).isoformat(),
-                "content": reasoning[:_MAX_TRACE_TOOL_OUTPUT_CHARS],
+                "content": reasoning,
                 "duration_ms": int((time.perf_counter() - model_started_at) * 1000),
             }
         )
@@ -275,10 +276,17 @@ class AOTaskAgentStep(ActionStep[AOTaskAgentInput, AOTaskAgentOutput]):
         usage_log: list[dict[str, Any]] = []
         tools_used: list[str] = []
         started_at = time.perf_counter()
+        graph_steps = 1  # The pre-container graph counted its initial routing node.
 
         while True:
             if context.cancelled:
                 raise RuntimeError("Agent invocation was cancelled.")
+            if graph_steps >= _MAX_AGENT_GRAPH_STEPS:
+                raise RuntimeError(
+                    f"Agent reached the {_MAX_AGENT_GRAPH_STEPS}-step recursion limit "
+                    "before returning a final answer."
+                )
+            graph_steps += 1  # Each model turn occupied one graph node before containerization.
             turn_index += 1
             mode = self._response_mode(inputs, tools, turn_index)
             model_started_at = time.perf_counter()
@@ -298,12 +306,14 @@ class AOTaskAgentStep(ActionStep[AOTaskAgentInput, AOTaskAgentOutput]):
                 context,
                 response,
                 turn_index,
+                graph_steps,
                 model_started_at,
                 messages,
                 tools_used,
                 tool_trace,
             )
             if has_tool_calls:
+                graph_steps += 1  # A tool execution round occupied one graph node before containerization.
                 continue
 
             content, metadata, final_response_metadata, turn_index = _finalize_response(
