@@ -14,7 +14,11 @@ class AOTaskAgentInput(BaseModel):
     messages: list[dict[str, Any]] = Field(min_length=1)
     tools: list[dict[str, Any]] = Field(default_factory=list)
     response_schema: dict[str, Any] | None = None
-    max_model_calls: int = Field(default=8, ge=1, le=32)
+    max_model_calls: int | None = Field(
+        default=None,
+        deprecated=True,
+        description="Legacy input accepted for compatibility with older AO versions; ignored.",
+    )
 
 
 class AOTaskAgentOutput(BaseModel):

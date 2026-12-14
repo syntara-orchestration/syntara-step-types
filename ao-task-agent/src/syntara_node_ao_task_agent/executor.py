@@ -11,7 +11,6 @@ from syntara_plugin.runtime import ActionStep, ExecutionContext
 
 from ._models import AOTaskAgentInput, AOTaskAgentOutput
 
-_MAX_TOTAL_TOOL_CALLS = 32
 _MAX_TRACE_INPUT_CHARS = 2_048
 _MAX_TRACE_TOOL_OUTPUT_CHARS = 5_000
 
@@ -100,7 +99,6 @@ def _execute_tool_calls(
     context: ExecutionContext,
     response: dict[str, Any],
     turn_index: int,
-    max_model_calls: int,
     model_started_at: float,
     messages: list[dict[str, Any]],
     tools_used: list[str],
@@ -112,12 +110,6 @@ def _execute_tool_calls(
         raise RuntimeError("AO returned an invalid model response.")
     if not tool_calls:
         return False
-    if turn_index >= max_model_calls:
-        raise RuntimeError(
-            "Agent model call limit was reached before tool results could be processed."
-        )
-    if len(tools_used) + len(tool_calls) > _MAX_TOTAL_TOOL_CALLS:
-        raise RuntimeError("Agent tool call limit was reached.")
 
     reasoning = response.get("content")
     if isinstance(reasoning, str) and reasoning.strip():
@@ -153,8 +145,6 @@ def _extract_structured_output(
     response_schema = inputs.response_schema
     if response_schema is None:
         raise RuntimeError("Structured extraction requires a response schema.")
-    if turn_index >= inputs.max_model_calls:
-        return content, {"fallback_strategy_used": "none"}, previous_response_metadata, turn_index
     extraction_messages = [
         {
             "role": "system",
@@ -201,8 +191,6 @@ def _fallback_from_direct_structured_output(
     usage_log: list[dict[str, Any]],
 ) -> tuple[Any, Any, dict[str, Any], int]:
     """Retry an unparsed direct structured response as a standard model turn."""
-    if turn_index >= inputs.max_model_calls:
-        raise RuntimeError("Agent model call limit was reached before structured output fallback.")
     turn_index += 1
     response = context.toolbox.model_turn(
         {
@@ -288,7 +276,7 @@ class AOTaskAgentStep(ActionStep[AOTaskAgentInput, AOTaskAgentOutput]):
         tools_used: list[str] = []
         started_at = time.perf_counter()
 
-        while turn_index < inputs.max_model_calls:
+        while True:
             if context.cancelled:
                 raise RuntimeError("Agent invocation was cancelled.")
             turn_index += 1
@@ -310,7 +298,6 @@ class AOTaskAgentStep(ActionStep[AOTaskAgentInput, AOTaskAgentOutput]):
                 context,
                 response,
                 turn_index,
-                inputs.max_model_calls,
                 model_started_at,
                 messages,
                 tools_used,
@@ -334,5 +321,3 @@ class AOTaskAgentStep(ActionStep[AOTaskAgentInput, AOTaskAgentOutput]):
                 tool_trace=tool_trace,
                 llm_token_usage_log=usage_log,
             )
-
-        raise RuntimeError("Agent model call limit was reached before a final answer.")

@@ -37,9 +37,8 @@ spec:
           type: [object, 'null']
         max_model_calls:
           type: integer
-          default: 8
-          minimum: 1
-          maximum: 32
+          deprecated: true
+          description: Legacy input accepted for compatibility with older AO versions; ignored.
   output:
     kind: inline
     value:
