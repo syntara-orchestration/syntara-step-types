@@ -42,7 +42,7 @@ ARG SOURCE_COMMIT=""
 USER 0
 WORKDIR /app
 
-RUN microdnf upgrade -y expat && microdnf clean all
+RUN microdnf upgrade -y expat glibc && microdnf clean all
 
 COPY LICENSE /licenses/LICENSE
 COPY --from=builder /app/.venv /app/.venv
