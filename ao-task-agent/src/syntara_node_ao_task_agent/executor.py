@@ -153,7 +153,7 @@ def _extract_structured_output(
     if response_schema is None:
         raise RuntimeError("Structured extraction requires a response schema.")
     if turn_index >= inputs.max_model_calls:
-        return content, {"fallback_strategy_used": "none"}, previous_response_metadata, turn_index
+        raise RuntimeError("Agent model call limit was reached before structured output could be extracted.")
     if graph_steps >= inputs.max_graph_steps:
         raise RuntimeError(
             f"Agent reached the {inputs.max_graph_steps}-step recursion limit before structured extraction."
