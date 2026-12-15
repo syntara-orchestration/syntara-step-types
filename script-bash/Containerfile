@@ -42,6 +42,8 @@ ARG SOURCE_COMMIT=""
 USER 0
 WORKDIR /app
 
+RUN microdnf upgrade -y expat && microdnf clean all
+
 COPY LICENSE /licenses/LICENSE
 COPY --from=builder /app/.venv /app/.venv
 COPY script-bash/manifest.yaml /app/manifest.yaml
