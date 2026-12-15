@@ -1,17 +1,17 @@
 {
   "apiVersion": "syntara.registration/v1alpha1",
   "kind": "RegistrationManifest",
-  "plugin_revision_id": "sha256:5a7b7d0b0a2ec5f73feb16b44dfce42be9c1f251e535d4b9f1eb51319764371f",
+  "plugin_revision_id": "sha256:2d696300e4e79bece3d336b94f6ee1979fd891a31d81525caffde30391a9b387",
   "sdkVersion": "0.1.0-alpha.9",
   "workload": "ao-task-agent",
   "steps": {
-    "sha256:9a277006bc336d410cf8db2d49c0c15f1cde6228dc9341cd2babadeddedf88e4": {
+    "sha256:d53921a13c80f0ab5cfb0fe9c2c53f4e1418a141e81779d2205cc718744439f0": {
       "stepIdentity": "syntara.ao-task-agent.ao-task-agent",
       "entryPoint": "syntara_node_ao_task_agent:AOTaskAgentStep",
       "abi": "syntara.container/v1alpha2",
       "schemaDigests": {
         "error": "sha256:54e5431ce455b8c4ec940d12700ed1be5be44d3cdd576f093f0ba301d5dbf423",
-        "input": "sha256:730a131e9888e06b3335c7a8e824e5d0bcb9c1adfaf3c1a48532df4a60d991c6",
+        "input": "sha256:49358f53e9ef0731b50abace9e114db663720b05d3081b87e20faaa13da5aca6",
         "output": "sha256:fed2ace7f9e7f76894bfa70fd845ae8e19917aaf89f7232084b614fd935e67ff"
       }
     }

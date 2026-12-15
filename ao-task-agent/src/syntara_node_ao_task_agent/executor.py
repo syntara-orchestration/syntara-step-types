@@ -11,8 +11,6 @@ from syntara_plugin.runtime import ActionStep, ExecutionContext
 
 from ._models import AOTaskAgentInput, AOTaskAgentOutput
 
-# Match LangGraph's pre-container default recursion limit.
-_MAX_AGENT_GRAPH_STEPS = 25
 _MAX_TRACE_TOOL_OUTPUT_CHARS = 10_000
 
 
@@ -95,7 +93,10 @@ def _execute_tool_calls(
     context: ExecutionContext,
     response: dict[str, Any],
     turn_index: int,
+    max_model_calls: int,
+    max_tool_calls: int,
     graph_steps: int,
+    max_graph_steps: int,
     model_started_at: float,
     messages: list[dict[str, Any]],
     tools_used: list[str],
@@ -107,9 +108,13 @@ def _execute_tool_calls(
         raise RuntimeError("AO returned an invalid model response.")
     if not tool_calls:
         return False
-    if graph_steps >= _MAX_AGENT_GRAPH_STEPS:
+    if turn_index >= max_model_calls:
+        raise RuntimeError("Agent model call limit was reached before tool results could be processed.")
+    if len(tools_used) + len(tool_calls) > max_tool_calls:
+        raise RuntimeError("Agent tool call limit was reached.")
+    if graph_steps >= max_graph_steps:
         raise RuntimeError(
-            f"Agent reached the {_MAX_AGENT_GRAPH_STEPS}-step recursion limit before executing tool calls."
+            f"Agent reached the {max_graph_steps}-step recursion limit before executing tool calls."
         )
 
     reasoning = response.get("content")
@@ -141,11 +146,18 @@ def _extract_structured_output(
     turn_index: int,
     usage_log: list[dict[str, Any]],
     previous_response_metadata: dict[str, Any],
+    graph_steps: int,
 ) -> tuple[Any, Any, dict[str, Any], int]:
     """Ask the host for a schema-only extraction after a tool-enabled turn."""
     response_schema = inputs.response_schema
     if response_schema is None:
         raise RuntimeError("Structured extraction requires a response schema.")
+    if turn_index >= inputs.max_model_calls:
+        return content, {"fallback_strategy_used": "none"}, previous_response_metadata, turn_index
+    if graph_steps >= inputs.max_graph_steps:
+        raise RuntimeError(
+            f"Agent reached the {inputs.max_graph_steps}-step recursion limit before structured extraction."
+        )
     extraction_messages = [
         {
             "role": "system",
@@ -190,8 +202,15 @@ def _fallback_from_direct_structured_output(
     messages: list[dict[str, Any]],
     turn_index: int,
     usage_log: list[dict[str, Any]],
+    graph_steps: int,
 ) -> tuple[Any, Any, dict[str, Any], int]:
     """Retry an unparsed direct structured response as a standard model turn."""
+    if turn_index >= inputs.max_model_calls:
+        raise RuntimeError("Agent model call limit was reached before structured output fallback.")
+    if graph_steps >= inputs.max_graph_steps:
+        raise RuntimeError(
+            f"Agent reached the {inputs.max_graph_steps}-step recursion limit before structured output fallback."
+        )
     turn_index += 1
     response = context.toolbox.model_turn(
         {
@@ -221,6 +240,7 @@ def _finalize_response(
     messages: list[dict[str, Any]],
     turn_index: int,
     usage_log: list[dict[str, Any]],
+    graph_steps: int,
 ) -> tuple[Any, Any, dict[str, Any], int]:
     """Resolve structured output behavior and return the final model content."""
     content = response.get("parsed_output")
@@ -232,7 +252,7 @@ def _finalize_response(
 
     if inputs.response_schema is not None and mode == "standard":
         return _extract_structured_output(
-            context, inputs, content, turn_index, usage_log, final_response_metadata
+            context, inputs, content, turn_index, usage_log, final_response_metadata, graph_steps
         )
     if (
         inputs.response_schema is not None
@@ -240,7 +260,7 @@ def _finalize_response(
         and response.get("parsed_output") is None
     ):
         return _fallback_from_direct_structured_output(
-            context, inputs, messages, turn_index, usage_log
+            context, inputs, messages, turn_index, usage_log, graph_steps
         )
     return content, metadata, final_response_metadata, turn_index
 
@@ -281,9 +301,11 @@ class AOTaskAgentStep(ActionStep[AOTaskAgentInput, AOTaskAgentOutput]):
         while True:
             if context.cancelled:
                 raise RuntimeError("Agent invocation was cancelled.")
-            if graph_steps >= _MAX_AGENT_GRAPH_STEPS:
+            if turn_index >= inputs.max_model_calls:
+                raise RuntimeError("Agent model call limit was reached before a final answer.")
+            if graph_steps >= inputs.max_graph_steps:
                 raise RuntimeError(
-                    f"Agent reached the {_MAX_AGENT_GRAPH_STEPS}-step recursion limit "
+                    f"Agent reached the {inputs.max_graph_steps}-step recursion limit "
                     "before returning a final answer."
                 )
             graph_steps += 1  # Each model turn occupied one graph node before containerization.
@@ -306,20 +328,21 @@ class AOTaskAgentStep(ActionStep[AOTaskAgentInput, AOTaskAgentOutput]):
                 context,
                 response,
                 turn_index,
+                inputs.max_model_calls,
+                inputs.max_tool_calls,
                 graph_steps,
+                inputs.max_graph_steps,
                 model_started_at,
                 messages,
                 tools_used,
                 tool_trace,
             )
             if has_tool_calls:
-                graph_steps += (
-                    1  # A tool execution round occupied one graph node before containerization.
-                )
+                graph_steps += 1  # A tool execution round occupied one graph node before containerization.
                 continue
 
             content, metadata, final_response_metadata, turn_index = _finalize_response(
-                context, inputs, response, mode, messages, turn_index, usage_log
+                context, inputs, response, mode, messages, turn_index, usage_log, graph_steps
             )
             if not isinstance(content, (str, dict)):
                 raise RuntimeError("AO returned an invalid final response.")

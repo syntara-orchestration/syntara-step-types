@@ -11,15 +11,13 @@ file context as message text and does not fetch uploaded files.
 
 The workload returns the final content, the model calls' provider usage, and a
 tool trace that truncates each tool result at the previous AO limit. It does not
-persist intermediate state or retry an uncertain host operation. It preserves
-the 25-step recursion limit used by the previous LangGraph implementation. The
-25-step budget counts the initial routing step, each model turn, and each tool
-execution round; there are no separate model-call or tool-call quotas.
-Cancellation and the workload timeout also end execution. AO treats a failed
-invocation as terminal for this first iteration.
-
-For compatibility with older AO deployments, the action accepts the legacy
-`max_model_calls` input but ignores it.
+persist intermediate state or retry an uncertain host operation. Each run
+accepts configurable budgets for model calls, total tool calls, and graph steps.
+Their defaults preserve the previous behavior: 8 model calls, 32 tool calls, and
+25 graph steps. The graph-step budget counts the initial routing step, model
+turns, and tool execution rounds. Cancellation and the workload timeout also
+end execution. AO treats a failed invocation as terminal for this first
+iteration.
 
 The host grants `agent.model.turn` and `agent.mcp.call` to this action. The
 container entry point uses the SDK runtime server. At startup, the SDK reads

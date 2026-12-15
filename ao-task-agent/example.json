@@ -16,5 +16,8 @@
       }
     }
   ],
-  "response_schema": null
+  "response_schema": null,
+  "max_model_calls": 8,
+  "max_tool_calls": 32,
+  "max_graph_steps": 25
 }
