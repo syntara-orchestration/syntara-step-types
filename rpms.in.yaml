@@ -8,6 +8,13 @@ packages:
   - python3.12-devel
   - rust-toolset
 
+# expat and glibc ship preinstalled in the ubi9/ubi:9.9 context image, so
+# `packages` (dnf install) is a no-op for them. `upgradePackages` maps to
+# `dnf upgrade`, which actually resolves a newer build when one is published.
+upgradePackages:
+  - expat
+  - glibc
+
 contentOrigin:
   repos:
     - repoid: ubi-9-for-$basearch-appstream-rpms
