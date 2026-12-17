@@ -1,2 +1,31 @@
-# The Syntara backend team owns the step types repository.
+# Syntara Step Types: Code Owners
+# https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+# Scope policy:
+#   - The default rule is the backend team, so component code, tests, docs,
+#     and repo hygiene (README, Makefile, pyproject.toml, uv.lock) can be
+#     approved by any backend engineer.
+#   - Release artifacts and the licence and governance files are carved out
+#     to the teams that own them.
+
+# ── Default ──────────────────────────────────────────────────────────────
+# Safety net so no path is ever unowned, including new top-level files and
+# directories.
 * @syntara-orchestration/syntara-backend
+
+# ── Release / packaging ──────────────────────────────────────────────────
+/.tekton/ @syntara-orchestration/release-team
+/rpms.in.yaml @syntara-orchestration/release-team
+/rpms.lock.yaml @syntara-orchestration/release-team
+# Shipping images, one per component. Narrowed to the Containerfile on
+# purpose: owning the whole component directory would displace @syntara-backend.
+/*/Containerfile @syntara-orchestration/release-team
+
+# ── Governance and architecture: @syntara-orchestration/syntara-leads ─────
+# Deliberately narrow. Everything below is either a decision that binds the
+# whole repository or the licence terms.
+# KEEP THIS SECTION LAST: it must override the area rules above.
+
+# Repository governance
+/.github/CODEOWNERS @syntara-orchestration/syntara-leads
+/LICENSE @syntara-orchestration/syntara-leads
+/NOTICE @syntara-orchestration/syntara-leads
