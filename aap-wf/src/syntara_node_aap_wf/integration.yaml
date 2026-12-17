@@ -7,7 +7,28 @@ metadata:
 spec:
   id: syntara.aap
   endpointKinds: [https]
-  credentialTypes: [syntara.aap.auth]
+  # syntara.aap.auth carries the gateway API authentication. The indexed
+  # syntara.aap.extra-var-N recipes (AAP-106325) deliver resolved Secret Value
+  # credentials for extra_vars variables bound through extra_var_credentials:
+  # one binding slot per bound variable, ordered by variable name and projected
+  # through the non-secret runtime_context key aapExtraVarNames.
+  credentialTypes:
+    - syntara.aap.auth
+    - syntara.aap.extra-var-0
+    - syntara.aap.extra-var-1
+    - syntara.aap.extra-var-2
+    - syntara.aap.extra-var-3
+    - syntara.aap.extra-var-4
+    - syntara.aap.extra-var-5
+    - syntara.aap.extra-var-6
+    - syntara.aap.extra-var-7
+    - syntara.aap.extra-var-8
+    - syntara.aap.extra-var-9
+    - syntara.aap.extra-var-10
+    - syntara.aap.extra-var-11
+    - syntara.aap.extra-var-12
+    - syntara.aap.extra-var-13
+    - syntara.aap.extra-var-14
   # AO (AAP-98873/AAP-98908) projects the resolved integration into the step's
   # runtime_context: aapEndpoint (baseUrl), aapVerifySsl (verifySsl), and
   # aapCaCertificate (caCertificate). The step validates these before any

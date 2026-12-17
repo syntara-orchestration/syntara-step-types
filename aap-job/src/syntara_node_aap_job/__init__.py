@@ -15,6 +15,7 @@ from syntara_plugin.runtime import (
     StepFailure,
 )
 
+from ._extra_vars import resolve_secret_extra_vars
 from ._models import AAPJobTemplateInput, AAPJobTemplateOutput
 from .executor import (
     AAPAuthenticationError,
@@ -60,6 +61,11 @@ class AAPJobTemplateStep(ActionStep[AAPJobTemplateInput, AAPJobTemplateOutput]):
                     ) from exc
                 if not isinstance(credential_value, dict):
                     raise AAPPolicyError("The configured AAP credential is invalid.")
+                secret_extra_vars = resolve_secret_extra_vars(
+                    inputs.extra_var_credentials,
+                    context.runtime_context,
+                    context.credential,
+                )
                 return execute_aap_job_template(
                     inputs,
                     context.runtime_context,
@@ -68,6 +74,7 @@ class AAPJobTemplateStep(ActionStep[AAPJobTemplateInput, AAPJobTemplateOutput]):
                     partial_result_reporter=lambda data: context.report_partial_result(
                         data, is_last=True
                     ),
+                    secret_extra_vars=secret_extra_vars,
                 )
             except ContainerInvocationError:
                 raise

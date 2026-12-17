@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from threading import Event
 from typing import Any
 
@@ -175,6 +176,7 @@ def test_poll_timeout_starts_after_launch(monkeypatch: pytest.MonkeyPatch) -> No
         headers: dict[str, str],
         basic_auth: httpx.BasicAuth | None,
         cancellation: Event | None = None,
+        secret_extra_vars: Mapping[str, Any] | None = None,
     ) -> tuple[int, int]:
         await asyncio.sleep(1.05)
         return 7, 42

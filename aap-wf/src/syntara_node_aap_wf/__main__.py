@@ -14,6 +14,7 @@ from syntara_plugin.runtime import (
 from syntara_runtime_server import serve_container_runtime
 
 from syntara_node_aap_wf import AapWfStep
+from syntara_node_aap_wf._credential_docs import credential_target_docs
 
 STEP_IDENTITY = "syntara.aap.aap-wf"
 _RUNTIME_COMPONENTS = ({"name": "python", "executable": "/app/.venv/bin/python3.12"},)
@@ -32,10 +33,7 @@ def create_bindings(manifest_path: Path | None = None) -> StepBindings:
         step_identity=STEP_IDENTITY,
         manifest=manifest_doc,
         assets={},  # No external assets for inline schemas
-        credential_targets=[
-            yaml.safe_load((Path(__file__).parent / target).read_text())
-            for target in ("integration.yaml", "aap-credential.yaml")
-        ],
+        credential_targets=credential_target_docs(),
     )
 
     bindings = StepBindings()

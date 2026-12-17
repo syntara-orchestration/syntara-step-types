@@ -43,6 +43,7 @@ import httpx
 from syntara_plugin.runtime import ContainerInvocationError, FailureCode
 
 from ._auth import AapResolvedAuth
+from ._models import LAUNCH_TOKEN_EXTRA_VAR as _LAUNCH_TOKEN_EXTRA_VAR
 from ._models import AapWfInput, AapWfOutput
 from ._result import bound_result_size, build_workflow_job_url
 
@@ -76,7 +77,7 @@ RESOLUTION_BACKOFF_SECONDS = 1.0
 # template" is forbidden — it can bind another author's run. A launch is
 # never re-POSTed: the v2 launch API has no idempotency mechanism, so a
 # second POST could duplicate the workflow.
-LAUNCH_TOKEN_EXTRA_VAR = "_syntara_launch_token"
+LAUNCH_TOKEN_EXTRA_VAR = _LAUNCH_TOKEN_EXTRA_VAR
 # A received 5xx does not prove the launch was rejected — a proxy can time
 # out after AAP accepted and created the job — so these statuses are
 # reconciled like a lost response. 429 is a throttle before acceptance and
@@ -601,6 +602,7 @@ async def _launch(
     inputs: AapWfInput,
     cancellation: Event | None,
     deadline: float,
+    secret_extra_vars: Mapping[str, Any] | None = None,
 ) -> tuple[int, int]:
     """Resolve overrides and launch. Returns (job_id, template_id).
 
@@ -615,7 +617,9 @@ async def _launch(
             "The AAP workflow step was cancelled before launching.",
             outcome="not_started",
         )
-    if LAUNCH_TOKEN_EXTRA_VAR in inputs.extra_vars:
+    if LAUNCH_TOKEN_EXTRA_VAR in inputs.extra_vars or (
+        secret_extra_vars is not None and LAUNCH_TOKEN_EXTRA_VAR in secret_extra_vars
+    ):
         raise _failure(
             FailureCode.INVALID_INPUT,
             f"extra_vars must not use the reserved key '{LAUNCH_TOKEN_EXTRA_VAR}'.",
@@ -647,9 +651,16 @@ async def _launch(
             outcome="not_started",
         )
     # The launch carries a unique correlation token used to reconcile an
-    # uncertain (lost or ambiguous) response without re-POSTing.
+    # uncertain (lost or ambiguous) response without re-POSTing. Resolved
+    # Secret Value credentials overlay the literal extra_vars at the last
+    # moment before launch (mirroring the in-process activity), and the
+    # correlation token always wins over both so reconciliation stays sound.
     token = uuid.uuid4().hex
-    body["extra_vars"] = {**merged_extra_vars, LAUNCH_TOKEN_EXTRA_VAR: token}
+    body["extra_vars"] = {
+        **merged_extra_vars,
+        **(secret_extra_vars or {}),
+        LAUNCH_TOKEN_EXTRA_VAR: token,
+    }
     job_id = await _launch_attempt(aap, launch_url, body, template_id, token)
     return job_id, template_id
 
@@ -792,6 +803,7 @@ async def _execute(
     connection: AapResolvedAuth,
     cancellation: Event | None,
     partial_result_reporter: Callable[[Mapping[str, Any]], None] | None,
+    secret_extra_vars: Mapping[str, Any] | None = None,
 ) -> AapWfOutput:
     verify = _http_verify(connection)
     # The budget covers resolution, launch, and observation from the start of
@@ -802,7 +814,9 @@ async def _execute(
     )
     async with httpx.AsyncClient(verify=verify, timeout=HTTP_TIMEOUT, trust_env=False) as client:
         aap = _AapClient(client, connection, deadline)
-        job_id, _template_id = await _launch(aap, inputs, cancellation, deadline)
+        job_id, _template_id = await _launch(
+            aap, inputs, cancellation, deadline, secret_extra_vars
+        )
         if partial_result_reporter is not None:
             partial_result_reporter(
                 {
@@ -831,6 +845,7 @@ def execute_aap_wf(
     cancellation: Event | None = None,
     *,
     partial_result_reporter: Callable[[Mapping[str, Any]], None] | None = None,
+    secret_extra_vars: Mapping[str, Any] | None = None,
 ) -> AapWfOutput:
     """Run the async AAP workflow operation from the synchronous SDK hook."""
     if cancellation is not None and cancellation.is_set():
@@ -839,4 +854,6 @@ def execute_aap_wf(
             "The AAP workflow step was cancelled before starting.",
             outcome="not_started",
         )
-    return asyncio.run(_execute(inputs, connection, cancellation, partial_result_reporter))
+    return asyncio.run(
+        _execute(inputs, connection, cancellation, partial_result_reporter, secret_extra_vars)
+    )

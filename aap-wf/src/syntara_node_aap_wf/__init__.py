@@ -16,6 +16,7 @@ from syntara_plugin.runtime import (
 )
 
 from ._auth import AAP_CREDENTIAL_NAME, resolve_aap_connection, validate_aap_integration
+from ._extra_vars import resolve_secret_extra_vars
 from ._models import AapWfInput, AapWfOutput
 from .executor import execute_aap_wf
 
@@ -102,6 +103,11 @@ class AapWfStep(ActionStep[AapWfInput, AapWfOutput]):
                         outcome="not_started",
                     ) from exc
                 connection = resolve_aap_connection(integration, credential_doc)
+                secret_extra_vars = resolve_secret_extra_vars(
+                    inputs.extra_var_credentials,
+                    context.runtime_context,
+                    context.credential,
+                )
                 return execute_aap_wf(
                     inputs,
                     connection,
@@ -109,6 +115,7 @@ class AapWfStep(ActionStep[AapWfInput, AapWfOutput]):
                     partial_result_reporter=lambda data: context.report_partial_result(
                         data, is_last=True
                     ),
+                    secret_extra_vars=secret_extra_vars,
                 )
             except ContainerInvocationError as exc:
                 raise _to_step_failure(exc) from exc
