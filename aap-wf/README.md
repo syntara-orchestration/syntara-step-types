@@ -47,6 +47,7 @@ container receives the resolved endpoint and credential.
 | `organization_id` | integer | no | Organization ID (takes precedence over name) |
 | `organization_name` | string | with name lookup | Organization name |
 | `extra_vars` | object | no | Extra variables for the workflow |
+| `extra_var_credentials` | object | no | Binds extra_vars variable names to Secret Value credential UUIDs; see [Credential-bound extra_vars](#credential-bound-extra_vars) |
 | `limit` | string | no | Limit execution to specific hosts |
 | `scm_branch` | string | no | Source control branch override |
 | `tags` | string | no | Tags to run (comma-separated; sent as `job_tags`) |
@@ -111,6 +112,27 @@ A parent that reaches a failure status is a **completed observation**: the step
 does not fail the SDK invocation, it returns the failed result branch with the
 preserved fields; AO must map `status == "failed"` to node failure
 (AAP-98908).
+
+## Credential-bound extra_vars
+
+`extra_var_credentials` binds extra_vars variable names (for example survey
+passwords) to Secret Value credentials by canonical credential UUID, with the
+same rules as the in-process activities: literal UUIDs only, non-empty
+unpadded names, and no literal `extra_vars` value for a bound variable
+(AAP-104204 / AAP-106325). A binding may not target the reserved
+correlation-token key `_syntara_launch_token`.
+
+Resolved secrets are delivered through the Execution Plane credential
+mechanism — the indexed `syntara.aap.extra-var-0` … `-14` recipes — and merged
+into the launch `extra_vars` only inside the container, immediately before the
+launch request. The correlation token is applied after the overlay, so
+reconciliation stays sound. Secrets never appear in stored inputs, step
+results, partial results, or error messages. The orchestrator projects the
+binding-slot ordering through the non-secret runtime context key
+`aapExtraVarNames`; a missing or mismatched projection fails closed with
+`POLICY_DENIED` before any launch. See
+[`docs/aap-extra-var-credentials.md`](../docs/aap-extra-var-credentials.md)
+for the full delivery contract.
 
 ## Cancellation behavior
 

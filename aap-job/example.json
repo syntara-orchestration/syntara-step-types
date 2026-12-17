@@ -3,5 +3,8 @@
   "extra_vars": {
     "environment": "staging"
   },
+  "extra_var_credentials": {
+    "survey_password": "01234567-89ab-cdef-0123-456789abcdef"
+  },
   "timeout_seconds": 3600
 }

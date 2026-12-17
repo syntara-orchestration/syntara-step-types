@@ -16,6 +16,7 @@ authentication.
 | `organization_name` | string | For name lookups | — | Organization used to resolve template, inventory, and instance group names. |
 | `inventory_id` / `inventory_name` | integer / string | No | — | Inventory override. |
 | `extra_vars` | object | No | `{}` | Variables passed to the launch endpoint. |
+| `extra_var_credentials` | object | No | `{}` | Binds extra_vars variable names to Secret Value credential UUIDs; see [Credential-bound extra_vars](#credential-bound-extra_vars). |
 | `limit`, `tags`, `skip_tags` | string | No | — | Prompt-on-launch options. `tags` maps to AAP's `job_tags`. |
 | `labels` | string array | No | — | Labels appended to the template; missing labels are created in the organization (up to 100). |
 | `job_credentials` | integer array | No | — | AAP credential IDs passed to the launched job. |
@@ -70,6 +71,25 @@ URL). It may also supply `aapVerifySsl` and `aapCaCertificate` from the
 integration's TLS configuration. The step accepts the older `aapVerifySSL` and
 `aapCACertificate` names for compatibility. It does not accept a Controller URL
 or authentication material in workflow inputs.
+
+## Credential-bound extra_vars
+
+`extra_var_credentials` binds extra_vars variable names (for example survey
+passwords) to Secret Value credentials by canonical credential UUID, with the
+same rules as the in-process activities: literal UUIDs only, non-empty
+unpadded names, and no literal `extra_vars` value for a bound variable
+(AAP-104204 / AAP-106325).
+
+Resolved secrets are delivered through the Execution Plane credential
+mechanism — the indexed `syntara.aap.extra-var-0` … `-14` recipes — and merged
+into the launch `extra_vars` only inside the container, immediately before the
+launch request. They never appear in stored inputs, step results, partial
+results, or error messages. The orchestrator projects the binding-slot
+ordering through the non-secret runtime context key `aapExtraVarNames`; a
+missing or mismatched projection fails closed with `POLICY_DENIED` before any
+launch. See
+[`docs/aap-extra-var-credentials.md`](../docs/aap-extra-var-credentials.md)
+for the full delivery contract.
 
 ## Build
 
