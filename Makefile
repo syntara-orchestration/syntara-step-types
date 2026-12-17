@@ -131,6 +131,12 @@ sdk-plugin-drift:
 .PHONY: sdk-plugin-ci
 sdk-plugin-ci: sdk-plugin-validate sdk-plugin-run sdk-plugin-build-inspect sdk-plugin-drift
 
+# Assert the konflux-gate matrix path filters in .github/workflows/ci.yml match
+# each component's Tekton pull-request CEL expression.
+.PHONY: konflux-gate-drift
+konflux-gate-drift:
+	$(UV) run --frozen --all-packages pytest tests/test_konflux_gate_filters.py -q
+
 .PHONY: node-images node-image
 node-images:
 	@set -e; for node in $(NODES); do $(MAKE) node-image NODE=$$node; done
