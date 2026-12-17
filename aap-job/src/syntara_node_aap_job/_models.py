@@ -2,45 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
-# Mirrors the AO executor-parameter rules (AAP-104204): a padded variable name
-# would bind the secret to a variable the playbook never reads, and binding
-# values must be literal canonical credential UUIDs — never template
-# expressions — so save-time credential:use checks see every credential a run
-# can resolve. Credential IDs are never echoed back in error messages because
-# a mistyped value may be a secret pasted into the wrong field.
-EXTRA_VAR_CREDENTIAL_NAME_PATTERN = r"^\S(.*\S)?$"
-CANONICAL_UUID_PATTERN = (
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-)
-_EXTRA_VAR_CREDENTIAL_NAME = re.compile(EXTRA_VAR_CREDENTIAL_NAME_PATTERN)
-_CANONICAL_UUID = re.compile(CANONICAL_UUID_PATTERN)
-
-
-def validate_extra_var_credentials(value: dict[str, str]) -> dict[str, str]:
-    """Shared validator for the extra_vars-to-credential binding map."""
-    if not isinstance(value, dict):
-        raise ValueError(
-            "extra_var_credentials must be a map of variable name to credential UUID; "
-            "template expressions are not allowed."
-        )
-    for name in value:
-        if not isinstance(name, str) or not _EXTRA_VAR_CREDENTIAL_NAME.fullmatch(name):
-            raise ValueError(
-                "extra_var_credentials variable names must be non-empty and must not "
-                "have surrounding whitespace."
-            )
-    for credential_id in value.values():
-        if not isinstance(credential_id, str) or not _CANONICAL_UUID.fullmatch(credential_id):
-            raise ValueError(
-                "extra_var_credentials must be a map of variable name to credential UUID; "
-                "template expressions are not allowed."
-            )
-    return value
+from syntara_aap_common import validate_extra_var_credentials, validate_no_bound_literal
 
 
 class AAPJobTemplateInput(BaseModel):
@@ -77,16 +42,7 @@ class AAPJobTemplateInput(BaseModel):
 
     @model_validator(mode="after")
     def validate_resource_references(self) -> AAPJobTemplateInput:
-        # A variable may carry either a literal value or a credential binding,
-        # never both: the bound secret would silently override the literal (or
-        # vice versa) at launch time.
-        overlapping = sorted(set(self.extra_var_credentials) & set(self.extra_vars))
-        if overlapping:
-            raise ValueError(
-                "extra_vars must not define values for variables bound to credentials: "
-                f"{', '.join(overlapping)}. Remove the literal from extra_vars and store "
-                "the value on the credential."
-            )
+        validate_no_bound_literal(self.extra_vars, self.extra_var_credentials)
         if self.job_template_id is None and not self.job_template_name:
             raise ValueError("Either job_template_id or job_template_name must be provided")
         if self.job_template_id is None and self.job_template_name and not self.organization_name:

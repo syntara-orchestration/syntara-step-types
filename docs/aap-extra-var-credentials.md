@@ -71,5 +71,5 @@ blocks them from logs.
 
 - AAP-106325 — carry credential-bound extra_vars into the AAP step containers
 - AAP-104204 — survey password answers bound to Secret Value credentials (AO)
-- `aap-job/src/syntara_node_aap_job/_extra_vars.py` — container-side resolver
-- `aap-wf/src/syntara_node_aap_wf/_extra_vars.py` — container-side resolver
+- `aap-common/src/syntara_aap_common/extra_vars.py` — shared validation and
+  container-side slot resolver (used by both steps)

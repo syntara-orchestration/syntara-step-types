@@ -3,6 +3,7 @@ name = "syntara-node-aap-wf"
 version = "0.1.0"
 requires-python = ">=3.12,<3.15"
 dependencies = [
+    "syntara-aap-common>=0.1.0",
     "syntara-plugin-contracts>=0.1.0a9",
     "syntara-runtime-server>=0.1.0",
     "httpx>=0.28",

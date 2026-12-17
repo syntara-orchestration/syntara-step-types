@@ -1,6 +1,6 @@
 NODES := http-request script-python script-bash aap-wf ao-task-agent aap-job
 SDK_PLUGINS := http-request script-python script-bash aap-wf ao-task-agent aap-job
-PYTHON_PACKAGES := http-request script-runtime runtime-common aap-wf ao-task-agent aap-job
+PYTHON_PACKAGES := http-request script-runtime runtime-common aap-wf ao-task-agent aap-job aap-common
 CONTAINER_ENGINE ?= podman
 REGISTRY ?= localhost
 TAG ?= dev

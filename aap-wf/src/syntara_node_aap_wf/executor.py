@@ -814,9 +814,7 @@ async def _execute(
     )
     async with httpx.AsyncClient(verify=verify, timeout=HTTP_TIMEOUT, trust_env=False) as client:
         aap = _AapClient(client, connection, deadline)
-        job_id, _template_id = await _launch(
-            aap, inputs, cancellation, deadline, secret_extra_vars
-        )
+        job_id, _template_id = await _launch(aap, inputs, cancellation, deadline, secret_extra_vars)
         if partial_result_reporter is not None:
             partial_result_reporter(
                 {

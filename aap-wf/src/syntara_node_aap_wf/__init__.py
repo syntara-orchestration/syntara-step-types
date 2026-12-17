@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 
+from syntara_aap_common import resolve_secret_extra_vars
 from syntara_plugin.runtime import (
     ActionStep,
     ContainerInvocationError,
@@ -16,7 +17,6 @@ from syntara_plugin.runtime import (
 )
 
 from ._auth import AAP_CREDENTIAL_NAME, resolve_aap_connection, validate_aap_integration
-from ._extra_vars import resolve_secret_extra_vars
 from ._models import AapWfInput, AapWfOutput
 from .executor import execute_aap_wf
 

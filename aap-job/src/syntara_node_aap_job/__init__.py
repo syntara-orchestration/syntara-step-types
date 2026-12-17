@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 
+from syntara_aap_common import resolve_secret_extra_vars
 from syntara_plugin.runtime import (
     ActionStep,
     ContainerInvocationError,
@@ -15,7 +16,6 @@ from syntara_plugin.runtime import (
     StepFailure,
 )
 
-from ._extra_vars import resolve_secret_extra_vars
 from ._models import AAPJobTemplateInput, AAPJobTemplateOutput
 from .executor import (
     AAPAuthenticationError,
