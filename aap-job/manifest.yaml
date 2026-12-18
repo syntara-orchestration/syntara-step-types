@@ -48,6 +48,7 @@ spec:
           description: Extra variables passed to the job template.
         extra_var_credentials:
           type: object
+          maxProperties: 15
           description: >-
             Binds extra_vars variable names to Secret Value credentials by
             canonical credential UUID. Bound variables must not also carry a

@@ -34,7 +34,11 @@ LAUNCH_TOKEN_EXTRA_VAR = "_syntara_launch_token"
 class AapWfInput(BaseModel):
     """Launch inputs for an AAP workflow job template."""
 
-    model_config = ConfigDict(extra="forbid")
+    # Input fields may carry secrets (a pasted literal instead of a credential
+    # UUID, or bound-variable literals); pydantic echoes rejected input in
+    # ValidationError messages by default, which would surface them in the
+    # invocation error. Hide the input rendering for every field.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     workflow_job_template_id: int | None = Field(default=None, ge=1)
     workflow_job_template_name: str | None = Field(default=None, min_length=1)

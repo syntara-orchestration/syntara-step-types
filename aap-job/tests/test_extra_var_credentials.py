@@ -48,6 +48,17 @@ def test_bound_variable_must_not_carry_a_literal() -> None:
         )
 
 
+def test_rejected_binding_value_is_not_echoed_in_the_error() -> None:
+    """A pasted secret must not surface in the validation error."""
+    pasted_secret = "super-secret-password-instead-of-a-uuid"
+    with pytest.raises(ValueError, match="extra_var_credentials") as exc_info:
+        AAPJobTemplateInput(
+            job_template_id=42,
+            extra_var_credentials={"survey_pw": pasted_secret},
+        )
+    assert pasted_secret not in str(exc_info.value)
+
+
 # --- Launch merge ----------------------------------------------------------
 
 

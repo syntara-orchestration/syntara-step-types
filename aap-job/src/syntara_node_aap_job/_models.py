@@ -9,7 +9,11 @@ from syntara_aap_common import validate_extra_var_credentials, validate_no_bound
 
 
 class AAPJobTemplateInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    # Input fields may carry secrets (a pasted literal instead of a credential
+    # UUID, or bound-variable literals); pydantic echoes rejected input in
+    # ValidationError messages by default, which would surface them in the
+    # invocation error. Hide the input rendering for every field.
+    model_config = ConfigDict(extra="forbid", populate_by_name=True, hide_input_in_errors=True)
 
     job_template_id: int | None = Field(default=None, ge=1)
     job_template_name: str | None = None
