@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
+from syntara_aap_common import credential_target_docs
 from syntara_plugin.runtime import (
     InstalledStepManifest,
     StepBindings,
@@ -32,10 +33,9 @@ def create_bindings(manifest_path: Path | None = None) -> StepBindings:
         step_identity=STEP_IDENTITY,
         manifest=manifest_doc,
         assets={},  # No external assets for inline schemas
-        credential_targets=[
-            yaml.safe_load((Path(__file__).parent / target).read_text())
-            for target in ("integration.yaml", "aap-credential.yaml")
-        ],
+        credential_targets=credential_target_docs(
+            Path(__file__).parent, ("integration.yaml", "aap-credential.yaml")
+        ),
     )
 
     bindings = StepBindings()

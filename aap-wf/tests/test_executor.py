@@ -8,6 +8,7 @@ cancellation with a best-effort AAP cancel.
 
 from __future__ import annotations
 
+import json
 from threading import Event
 
 import httpx
@@ -856,3 +857,58 @@ def test_budget_timeout_bounds_remaining_read_timeout() -> None:
     deadline = executor.monotonic() + 600.0
     timeout = executor._budget_timeout(deadline)
     assert timeout.read == executor.HTTP_TIMEOUT.read
+
+
+@respx.mock
+def test_launch_400_retries_once_without_the_correlation_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A survey-validating template rejects the token; a 400 creates no job."""
+    _fast_polls(monkeypatch)
+    bodies: list[dict] = []
+
+    def _launch_side_effect(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.read()))
+        if len(bodies) == 1:
+            return httpx.Response(400, json={"extra_vars": ["not allowed"]})
+        return httpx.Response(201, json={"id": 7})
+
+    launch = _launch_route(side_effect=_launch_side_effect)
+    _status_route(return_value=httpx.Response(200, json=_job("successful")))
+    execute_aap_wf(AapWfInput(workflow_job_template_id=42, extra_vars={"v1": "a"}), CONNECTION)
+
+    assert executor.LAUNCH_TOKEN_EXTRA_VAR in bodies[0]["extra_vars"]
+    assert executor.LAUNCH_TOKEN_EXTRA_VAR not in bodies[1]["extra_vars"]
+    assert bodies[1]["extra_vars"] == {"v1": "a"}
+    assert len(launch.calls) == 2
+    assert json.loads(launch.calls[1].request.read())["extra_vars"] == {"v1": "a"}
+
+
+@respx.mock
+def test_launch_400_without_token_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A 400 that persists without the token maps to a rejected launch."""
+    _fast_polls(monkeypatch)
+    _launch_route(return_value=httpx.Response(400, json={"variables_needed_to_start": []}))
+
+    with pytest.raises(ContainerInvocationError) as exc_info:
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
+    assert exc_info.value.code == FailureCode.REMOTE_REJECTED
+
+
+@respx.mock
+def test_lost_launch_after_token_removal_reports_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Token stripped by a 400 retry, then a lost POST reports unknown."""
+    _fast_polls(monkeypatch)
+    attempts: list[str] = []
+
+    def _launch_side_effect(request: httpx.Request) -> httpx.Response:
+        attempts.append(request.read().decode())
+        if len(attempts) == 1:
+            return httpx.Response(400, json={"extra_vars": ["not allowed"]})
+        raise httpx.ReadTimeout("lost")
+
+    _launch_route(side_effect=_launch_side_effect)
+
+    with pytest.raises(ContainerInvocationError) as exc_info:
+        execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
+    assert exc_info.value.code == FailureCode.OUTCOME_UNKNOWN

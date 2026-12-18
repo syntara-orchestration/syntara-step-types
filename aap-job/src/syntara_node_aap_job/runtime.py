@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
+from syntara_aap_common import credential_target_docs
 from syntara_plugin.runtime import InstalledStepManifest, StepBindings, StepDescriptor
 
 from . import AAPJobTemplateStep
@@ -18,10 +19,9 @@ def create_bindings(manifest_path: Path | None = None) -> StepBindings:
             manifest_path = Path(__file__).parents[2] / "manifest.yaml"
     with manifest_path.open() as file:
         manifest_doc = yaml.safe_load(file)
-    credential_targets = [
-        yaml.safe_load((Path(__file__).parent / target).read_text())
-        for target in ("integration.yaml", "aap-credential.yaml")
-    ]
+    credential_targets = credential_target_docs(
+        Path(__file__).parent, ("integration.yaml", "aap-credential.yaml")
+    )
     installed_step = InstalledStepManifest.from_manifest(
         step_identity="syntara.aap-job.aap-job",
         manifest=manifest_doc,

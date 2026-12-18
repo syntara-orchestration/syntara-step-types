@@ -16,3 +16,18 @@ spec:
     - manifest.yaml
     - src/syntara_node_aap_wf/integration.yaml
     - src/syntara_node_aap_wf/aap-credential.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-0.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-1.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-2.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-3.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-4.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-5.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-6.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-7.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-8.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-9.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-10.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-11.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-12.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-13.yaml
+    - src/syntara_node_aap_wf/extra-var-credential-14.yaml

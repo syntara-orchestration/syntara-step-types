@@ -16,19 +16,36 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
+from syntara_aap_common import validate_extra_var_credentials, validate_no_bound_literal
+
+# Reserved extra_vars key carrying the launch correlation token (see
+# executor._launch); a credential binding must never target it.
+LAUNCH_TOKEN_EXTRA_VAR = "_syntara_launch_token"
 
 
 class AapWfInput(BaseModel):
     """Launch inputs for an AAP workflow job template."""
 
-    model_config = ConfigDict(extra="forbid")
+    # Input fields may carry secrets (a pasted literal instead of a credential
+    # UUID, or bound-variable literals); pydantic echoes rejected input in
+    # ValidationError messages by default, which would surface them in the
+    # invocation error. Hide the input rendering for every field.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     workflow_job_template_id: int | None = Field(default=None, ge=1)
     workflow_job_template_name: str | None = Field(default=None, min_length=1)
     organization_id: int | None = Field(default=None, ge=1)
     organization_name: str | None = Field(default=None, min_length=1)
     extra_vars: dict[str, Any] = Field(default_factory=dict)
+    extra_var_credentials: dict[str, str] = Field(default_factory=dict)
     limit: str | None = None
     scm_branch: str | None = None
     tags: str | None = None
@@ -38,8 +55,18 @@ class AapWfInput(BaseModel):
     inventory_name: str | None = Field(default=None, min_length=1)
     timeout: int | None = Field(default=None, ge=1)
 
+    @field_validator("extra_var_credentials")
+    @classmethod
+    def _validate_extra_var_credentials(cls, value: dict[str, str]) -> dict[str, str]:
+        return validate_extra_var_credentials(value)
+
     @model_validator(mode="after")
     def _validate_template_and_inventory(self) -> AapWfInput:
+        validate_no_bound_literal(self.extra_vars, self.extra_var_credentials)
+        if LAUNCH_TOKEN_EXTRA_VAR in self.extra_var_credentials:
+            raise ValueError(
+                f"extra_var_credentials must not bind the reserved key '{LAUNCH_TOKEN_EXTRA_VAR}'."
+            )
         has_organization = self.organization_id is not None or self.organization_name is not None
         if self.workflow_job_template_id is None:
             if self.workflow_job_template_name is None:
