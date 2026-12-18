@@ -99,6 +99,7 @@ left fails terminally.
 | --- | --- | --- | --- |
 | Connection never established (before launch POST) | `UPSTREAM_TRANSIENT` | yes | Bounded internal retries on pre-launch reads |
 | Launch response lost (POST may have been sent) | `OUTCOME_UNKNOWN` | no | Reconciled via the correlation token; never blindly re-POSTed |
+| Launch HTTP 400 while the token is included | — (retry) | — | AAP rejects extra_vars keys the template does not prompt for (survey validation), including the correlation token. A 400 creates no job, so the launch is retried once without the token |
 | Launch HTTP 401 / 403 / 404 | `AUTHENTICATION_FAILED` / `AUTHORIZATION_FAILED` / `NOT_FOUND` | no | |
 | Launch HTTP 429 | `REMOTE_REJECTED` | no | Throttled before acceptance — the launch did not happen |
 | Launch HTTP 500 / 502 / 503 / 504 | `OUTCOME_UNKNOWN` | no | Ambiguous: a proxy may fail after AAP created the job. Reconciled via the correlation token — the matched job is adopted, otherwise the outcome is unknown. Never treat as definitive rejection or relaunch |
@@ -126,7 +127,10 @@ Resolved secrets are delivered through the Execution Plane credential
 mechanism — the indexed `syntara.aap.extra-var-0` … `-14` recipes — and merged
 into the launch `extra_vars` only inside the container, immediately before the
 launch request. The correlation token is applied after the overlay, so
-reconciliation stays sound. Secrets never appear in stored inputs, step
+reconciliation stays sound; when the template does not prompt for extra
+variables, AAP rejects the token and the launch is retried once without it
+(losing reconciliation — uncertain outcomes then report `OUTCOME_UNKNOWN`
+without adoption). Secrets never appear in stored inputs, step
 results, partial results, or error messages. The orchestrator projects the
 binding-slot ordering through the non-secret runtime context key
 `aapExtraVarNames`; a missing or mismatched projection fails closed with
