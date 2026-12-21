@@ -86,21 +86,19 @@ The completed branch requires `workflow_job_id`, `created`, `started`, and
 `finished`; the failed branch requires `error` and `workflow_job_id`, with all
 other fields nullable.
 
-**Result size limit:** the serialized result is bounded to the SDK's 1 MiB
-limit. `artifacts` is truncated first — the largest keys are dropped and listed
-under `__syntara_truncated_artifacts__` — and the workflow identity fields are
-never dropped to make room. A result that exceeds the limit with no artifacts
-left fails terminally.
+**Result size limit:** the serialized result must fit the SDK's 1 MiB limit.
+Oversized results fail explicitly; artifact entries are not truncated or
+silently dropped.
 
 ## Failure behavior
 
 | Situation | Failure code | Retryable | Notes |
 | --- | --- | --- | --- |
 | Connection never established (before launch POST) | `UPSTREAM_TRANSIENT` | yes | Bounded internal retries on pre-launch reads |
-| Launch response lost (POST may have been sent) | `OUTCOME_UNKNOWN` | no | Reconciled via the correlation token; never blindly re-POSTed |
+| Launch response lost (POST may have been sent) | `OUTCOME_UNKNOWN` | no | Reconciled with a correlation token when the template accepts arbitrary extra vars; never blindly re-POSTed |
 | Launch HTTP 401 / 403 / 404 | `AUTHENTICATION_FAILED` / `AUTHORIZATION_FAILED` / `NOT_FOUND` | no | |
-| Launch HTTP 429 | `REMOTE_REJECTED` | no | Throttled before acceptance — the launch did not happen |
-| Launch HTTP 500 / 502 / 503 / 504 | `OUTCOME_UNKNOWN` | no | Ambiguous: a proxy may fail after AAP created the job. Reconciled via the correlation token — the matched job is adopted, otherwise the outcome is unknown. Never treat as definitive rejection or relaunch |
+| Launch HTTP 429 | `UPSTREAM_TRANSIENT` | yes | Throttled before acceptance — the launch did not happen |
+| Launch HTTP 500 / 502 / 503 / 504 | `OUTCOME_UNKNOWN` | no | Ambiguous: a proxy may fail after AAP created the job. Reconciled with a correlation token when supported; never treat as definitive rejection or relaunch |
 | Missing/misconfigured integration endpoint, TLS settings, or credential | `POLICY_DENIED` | no | Endpoint validated before credential access |
 | Invalid input (e.g. reserved `extra_vars` key, bad label names) | `INVALID_INPUT` | no | |
 | Deadline reached, parent still non-terminal | `TIMEOUT` | no | Carries the known workflow job id |
@@ -111,6 +109,11 @@ A parent that reaches a failure status is a **completed observation**: the step
 does not fail the SDK invocation, it returns the failed result branch with the
 preserved fields; AO must map `status == "failed"` to node failure
 (AAP-98908).
+
+The step injects its reserved correlation token only when the workflow template
+advertises `ask_variables_on_launch`. If the template does not accept arbitrary
+extra variables, it launches without the token; a lost or ambiguous response
+then reports `OUTCOME_UNKNOWN` without resending the launch request.
 
 ## Cancellation behavior
 

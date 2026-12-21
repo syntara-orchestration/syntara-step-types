@@ -134,10 +134,10 @@ jobs:
           # Keep these path filters in sync with the corresponding Tekton
           # pull-request CEL expressions under .tekton/.
           - component: ao-aap-job
-            path_prefixes: '["aap-job/"]'
+            path_prefixes: '["aap-job/", "aap-common/"]'
             shared_paths: '["pyproject.toml", "uv.lock", "rpms.in.yaml", "rpms.lock.yaml"]'
           - component: ao-aap-wf
-            path_prefixes: '["aap-wf/"]'
+            path_prefixes: '["aap-wf/", "aap-common/"]'
             shared_paths: '["pyproject.toml", "uv.lock", "rpms.in.yaml", "rpms.lock.yaml"]'
           - component: ao-bash
             path_prefixes: '["script-bash/", "script-runtime/"]'

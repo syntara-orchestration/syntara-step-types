@@ -1,0 +1,12 @@
+[project]
+name = "syntara-aap-common"
+version = "0.1.0"
+requires-python = ">=3.12,<3.15"
+dependencies = ["syntara-plugin-contracts>=0.1.0a9"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/syntara_aap_common"]

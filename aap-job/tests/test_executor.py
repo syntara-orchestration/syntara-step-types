@@ -10,6 +10,7 @@ import httpx
 import pytest
 import respx
 from syntara_node_aap_job import AAPJobTemplateStep, executor
+from syntara_node_aap_job._auth import AapResolvedAuth
 from syntara_node_aap_job._models import AAPJobTemplateInput
 from syntara_node_aap_job.executor import AAPExecutionError
 from syntara_plugin.runtime import ErrorCategory, ErrorCode, StepFailure
@@ -21,6 +22,13 @@ STATUS_URL = f"{API}/jobs/7/"
 CANCEL_URL = f"{API}/jobs/7/cancel/"
 RUNTIME_CONTEXT = {"aapEndpoint": BASE}
 CREDENTIAL = {"oauth_token": "controller-token"}
+CONNECTION = AapResolvedAuth(
+    base_url=BASE,
+    auth_headers={"Authorization": "Bearer controller-token"},
+    basic_auth=None,
+    verify_ssl=True,
+    ca_certificate=None,
+)
 
 
 def _job(status: str = "successful") -> dict[str, Any]:
@@ -36,6 +44,20 @@ def _job(status: str = "successful") -> dict[str, Any]:
 
 def _input(**overrides: Any) -> AAPJobTemplateInput:
     return AAPJobTemplateInput(job_template_id=42, **overrides)
+
+
+def _launch_route(**kwargs: Any) -> Any:
+    # Launch now checks template capabilities before building the POST body.
+    respx.get(f"{API}/job_templates/42/").mock(
+        return_value=httpx.Response(
+            200,
+            json={"id": 42, "organization": 1, "ask_variables_on_launch": True},
+        )
+    )
+    respx.get(f"{API}/job_templates/42/jobs/").mock(
+        return_value=httpx.Response(200, json={"results": []})
+    )
+    return respx.post(LAUNCH_URL).mock(**kwargs)
 
 
 class _Credential:
@@ -74,7 +96,7 @@ def test_launch_reports_partial_then_polls_to_success() -> None:
         events.append("poll")
         return httpx.Response(200, json=_job())
 
-    respx.post(LAUNCH_URL).mock(side_effect=_launch)
+    _launch_route(side_effect=_launch)
     respx.get(STATUS_URL).mock(side_effect=_poll)
     context = _Context()
 
@@ -84,7 +106,14 @@ def test_launch_reports_partial_then_polls_to_success() -> None:
     assert output.job_status == "successful"
     assert events == ["launch", "poll"]
     assert context.partial_results == [
-        ({"job_id": 7, "job_url": f"{BASE}/execution/jobs/playbook/7/output"}, True)
+        (
+            {
+                "status": "running",
+                "job_id": 7,
+                "job_url": f"{BASE}/execution/jobs/playbook/7/output",
+            },
+            True,
+        )
     ]
 
 
@@ -93,7 +122,7 @@ def test_launch_reports_partial_then_polls_to_success() -> None:
 def test_ambiguous_launch_response_is_non_retryable_and_never_reposted(
     status_code: int,
 ) -> None:
-    launch = respx.post(LAUNCH_URL).mock(return_value=httpx.Response(status_code))
+    launch = _launch_route(return_value=httpx.Response(status_code))
 
     with pytest.raises(StepFailure) as exc_info:
         AAPJobTemplateStep().run(_input(), _Context())  # type: ignore[arg-type]
@@ -106,7 +135,7 @@ def test_ambiguous_launch_response_is_non_retryable_and_never_reposted(
 
 @respx.mock
 def test_launch_throttle_remains_retryable() -> None:
-    respx.post(LAUNCH_URL).mock(return_value=httpx.Response(429))
+    _launch_route(return_value=httpx.Response(429))
 
     with pytest.raises(StepFailure) as exc_info:
         AAPJobTemplateStep().run(_input(), _Context())  # type: ignore[arg-type]
@@ -132,9 +161,9 @@ def test_authentication_and_authorization_failures_keep_their_categories(
     expected_category: ErrorCategory,
 ) -> None:
     if phase == "launch":
-        respx.post(LAUNCH_URL).mock(return_value=httpx.Response(status_code))
+        _launch_route(return_value=httpx.Response(status_code))
     else:
-        respx.post(LAUNCH_URL).mock(return_value=httpx.Response(201, json={"id": 7}))
+        _launch_route(return_value=httpx.Response(201, json={"id": 7}))
         respx.get(STATUS_URL).mock(return_value=httpx.Response(status_code))
 
     with pytest.raises(StepFailure) as exc_info:
@@ -155,19 +184,19 @@ def test_poll_retries_transient_server_error_then_observes_success(
         return None
 
     monkeypatch.setattr(executor, "_wait_for_next_poll", _skip_wait)
-    respx.post(LAUNCH_URL).mock(return_value=httpx.Response(201, json={"id": 7}))
+    _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     poll = respx.get(STATUS_URL).mock(
         side_effect=[httpx.Response(500), httpx.Response(200, json=_job())]
     )
 
-    output = executor.execute_aap_job_template(_input(), RUNTIME_CONTEXT, CREDENTIAL)
+    output = executor.execute_aap_job_template(_input(), CONNECTION)
 
     assert output.job_status == "successful"
     assert poll.call_count == 2
 
 
 @respx.mock
-def test_poll_timeout_starts_after_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_execution_budget_includes_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _slow_launch(
         client: httpx.AsyncClient,
         config: AAPJobTemplateInput,
@@ -175,20 +204,18 @@ def test_poll_timeout_starts_after_launch(monkeypatch: pytest.MonkeyPatch) -> No
         headers: dict[str, str],
         basic_auth: httpx.BasicAuth | None,
         cancellation: Event | None = None,
+        started: float | None = None,
     ) -> tuple[int, int]:
         await asyncio.sleep(1.05)
         return 7, 42
 
     monkeypatch.setattr(executor, "_launch_job", _slow_launch)
-    respx.get(STATUS_URL).mock(return_value=httpx.Response(200, json=_job()))
-    output = executor.execute_aap_job_template(
-        _input(timeout_seconds=1), RUNTIME_CONTEXT, CREDENTIAL
-    )
-    assert output.job_status == "successful"
+    with pytest.raises(executor.AAPOutcomeUnknownError):
+        executor.execute_aap_job_template(_input(timeout_seconds=1), CONNECTION)
 
 
 @respx.mock
-def test_cancellation_waits_for_controller_to_report_canceled(
+def test_cancellation_requests_controller_cancel_immediately(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cancellation = Event()
@@ -203,32 +230,28 @@ def test_cancellation_waits_for_controller_to_report_canceled(
         return None
 
     monkeypatch.setattr(executor, "_wait_for_next_poll", _skip_wait)
-    respx.post(LAUNCH_URL).mock(side_effect=_launch)
+    _launch_route(side_effect=_launch)
     cancel = respx.post(CANCEL_URL).mock(return_value=httpx.Response(202))
     poll = respx.get(STATUS_URL).mock(
-        side_effect=[
-            httpx.Response(200, json=_job("running")),
-            httpx.Response(200, json=_job("canceled")),
-        ]
+        return_value=httpx.Response(200, json=_job("running"))
     )
 
     with pytest.raises(AAPExecutionError) as exc_info:
-        executor.execute_aap_job_template(
-            _input(),
-            RUNTIME_CONTEXT,
-            CREDENTIAL,
-            cancellation,
-        )
+        executor.execute_aap_job_template(_input(), CONNECTION, cancellation)
 
     assert isinstance(exc_info.value, executor.AAPCancelledError)
     assert cancel.call_count == 1
-    assert poll.call_count == 2
+    assert poll.call_count == 0
 
 
 @respx.mock
-def test_terminal_controller_failure_fails_the_step() -> None:
-    respx.post(LAUNCH_URL).mock(return_value=httpx.Response(201, json={"id": 7}))
+def test_terminal_controller_failure_returns_failed_result() -> None:
+    _launch_route(return_value=httpx.Response(201, json={"id": 7}))
     respx.get(STATUS_URL).mock(return_value=httpx.Response(200, json=_job("failed")))
 
-    with pytest.raises(AAPExecutionError, match="failed with status: failed"):
-        executor.execute_aap_job_template(_input(), RUNTIME_CONTEXT, CREDENTIAL)
+    output = executor.execute_aap_job_template(_input(), CONNECTION)
+    assert output.status == "failed"
+    assert output.error == (
+        "AAP job 7 failed with status: failed. "
+        f"Controller output: {BASE}/execution/jobs/playbook/7/output"
+    )

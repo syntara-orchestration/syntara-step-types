@@ -12,6 +12,7 @@ metadata:
       event == "push" && target_branch == "devel" &&
       files.all.exists(x,
         x.startsWith("aap-job/") ||
+        x.startsWith("aap-common/") ||
         x == "pyproject.toml" ||
         x == "uv.lock" ||
         x == "rpms.in.yaml" ||

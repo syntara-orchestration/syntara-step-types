@@ -35,6 +35,15 @@ RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
             --requirement /tmp/requirements.txt; \
     fi
 
+COPY aap-common/pyproject.toml /app/aap-common/pyproject.toml
+COPY aap-common/src /app/aap-common/src
+
+RUN /app/.venv/bin/python -m pip wheel --no-cache-dir --no-deps \
+        --wheel-dir /tmp/common-wheels /app/aap-common \
+    && /app/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
+        --no-deps /tmp/common-wheels/*.whl \
+    && rm -rf /tmp/common-wheels
+
 COPY aap-job/pyproject.toml /app/pyproject.toml
 COPY aap-job/manifest.yaml /app/manifest.yaml
 COPY aap-job/src /app/src

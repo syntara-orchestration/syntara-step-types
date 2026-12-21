@@ -12,6 +12,7 @@ metadata:
       event == "push" && target_branch == "early-access" &&
       files.all.exists(x,
         x.startsWith("aap-wf/") ||
+        x.startsWith("aap-common/") ||
         x == "pyproject.toml" ||
         x == "uv.lock" ||
         x == "rpms.in.yaml" ||

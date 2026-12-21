@@ -14,6 +14,7 @@ from syntara_plugin.runtime import (
     FailureCode,
     StepFailure,
 )
+from syntara_aap_common import to_step_failure
 
 from ._auth import AAP_CREDENTIAL_NAME, resolve_aap_connection, validate_aap_integration
 from ._models import AapWfInput, AapWfOutput
@@ -27,47 +28,6 @@ __all__ = [
 
 # Hard admission limit: reserve 2 out of 10 gRPC threads for Cancel and Health RPCs.
 _EXECUTE_SEMAPHORE = threading.Semaphore(8)
-
-_ERROR_CODES = {
-    FailureCode.INVALID_INPUT: ErrorCode.INVALID_INPUT,
-    FailureCode.AUTHENTICATION_FAILED: ErrorCode.AUTHENTICATION_FAILED,
-    FailureCode.AUTHORIZATION_FAILED: ErrorCode.AUTHORIZATION_FAILED,
-    FailureCode.NOT_FOUND: ErrorCode.NOT_FOUND,
-    FailureCode.REMOTE_REJECTED: ErrorCode.BUSINESS_RULE_FAILED,
-    FailureCode.UPSTREAM_TRANSIENT: ErrorCode.DEPENDENCY_FAILED,
-    FailureCode.TIMEOUT: ErrorCode.TIMEOUT_EXCEEDED,
-    FailureCode.OUTCOME_UNKNOWN: ErrorCode.UNKNOWN,
-    FailureCode.POLICY_DENIED: ErrorCode.POLICY_DENIED,
-    FailureCode.CANCELLED: ErrorCode.CANCELLED,
-}
-
-_ERROR_CATEGORIES = {
-    FailureCode.INVALID_INPUT: ErrorCategory.VALIDATION,
-    FailureCode.AUTHENTICATION_FAILED: ErrorCategory.AUTHENTICATION,
-    FailureCode.AUTHORIZATION_FAILED: ErrorCategory.AUTHORIZATION,
-    FailureCode.NOT_FOUND: ErrorCategory.DEPENDENCY,
-    FailureCode.REMOTE_REJECTED: ErrorCategory.BUSINESS,
-    FailureCode.UPSTREAM_TRANSIENT: ErrorCategory.DEPENDENCY,
-    FailureCode.TIMEOUT: ErrorCategory.TIMEOUT,
-    FailureCode.OUTCOME_UNKNOWN: ErrorCategory.UNKNOWN,
-    FailureCode.POLICY_DENIED: ErrorCategory.POLICY,
-    FailureCode.CANCELLED: ErrorCategory.CANCELLED,
-}
-
-
-def _to_step_failure(exc: ContainerInvocationError) -> StepFailure:
-    """Map a ContainerInvocationError onto the SDK StepFailure surface."""
-    error_code = _ERROR_CODES.get(exc.code, ErrorCode.INTERNAL_ERROR)
-    category = _ERROR_CATEGORIES.get(exc.code, ErrorCategory.INTERNAL)
-    return StepFailure(
-        1,
-        exc.safe_message,
-        exc.safe_message,
-        code=error_code.value,
-        category=category,
-        retryable=exc.retryable,
-    )
-
 
 class AapWfStep(ActionStep[AapWfInput, AapWfOutput]):
     """Launch an AAP workflow job template and observe it to a terminal status.
@@ -111,6 +71,6 @@ class AapWfStep(ActionStep[AapWfInput, AapWfOutput]):
                     ),
                 )
             except ContainerInvocationError as exc:
-                raise _to_step_failure(exc) from exc
+                raise to_step_failure(exc) from exc
         finally:
             _EXECUTE_SEMAPHORE.release()

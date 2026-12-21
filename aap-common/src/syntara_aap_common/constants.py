@@ -1,0 +1,13 @@
+"""Execution policies shared by AAP job and workflow steps."""
+
+import re
+
+LAUNCH_TOKEN_EXTRA_VAR = "_syntara_launch_token"
+MAX_CONSECUTIVE_POLL_ERRORS = 5
+MAX_LABELS = 100
+MAX_LABEL_LENGTH = 512
+LABEL_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9 ._-]+$")
+MAX_RESOLUTION_ATTEMPTS = 3
+MAX_RESULT_BYTES = 1_048_576
+POLL_INTERVAL_SECONDS = 5.0
+RESOLUTION_BACKOFF_SECONDS = 1.0

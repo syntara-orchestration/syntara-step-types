@@ -23,6 +23,7 @@ dev = [
 [tool.uv.workspace]
 members = [
     "runtime-common",
+    "aap-common",
     "script-runtime",
     "http-request",
     "aap-wf",
@@ -32,6 +33,7 @@ members = [
 
 [tool.uv.sources]
 syntara-runtime-server = { workspace = true }
+syntara-aap-common = { workspace = true }
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -68,6 +70,7 @@ source = [
     "syntara_node_http_request",
     "syntara_node_script",
     "syntara_node_aap_wf",
+    "syntara_aap_common",
     "syntara_node_ao_task_agent",
     "syntara_node_aap_job",
 ]

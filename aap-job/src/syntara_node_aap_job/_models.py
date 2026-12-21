@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 
 class AAPJobTemplateInput(BaseModel):
@@ -35,30 +36,41 @@ class AAPJobTemplateInput(BaseModel):
 
     @model_validator(mode="after")
     def validate_resource_references(self) -> AAPJobTemplateInput:
+        has_organization = self.organization_id is not None or bool(self.organization_name)
         if self.job_template_id is None and not self.job_template_name:
             raise ValueError("Either job_template_id or job_template_name must be provided")
-        if self.job_template_id is None and self.job_template_name and not self.organization_name:
-            raise ValueError("organization_name is required when using job_template_name")
-        if self.inventory_id is None and self.inventory_name and not self.organization_name:
-            raise ValueError("organization_name is required when using inventory_name")
+        if self.job_template_id is None and self.job_template_name and not has_organization:
+            raise ValueError("organization_id or organization_name is required for name lookup")
+        if self.inventory_id is None and self.inventory_name and not has_organization:
+            raise ValueError("organization_id or organization_name is required for inventory lookup")
         if (
             self.instance_group_id is None
             and self.instance_group_name
-            and not self.organization_name
+            and not has_organization
         ):
-            raise ValueError("organization_name is required when using instance_group_name")
-        if self.labels and self.organization_id is None and not self.organization_name:
-            raise ValueError("organization_id or organization_name is required when using labels")
+            raise ValueError("organization_id or organization_name is required for instance group lookup")
         return self
 
 
 class AAPJobTemplateOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    status: Literal["completed", "failed"]
     job_id: int
     job_url: str
     job_status: str
-    artifacts: dict[str, Any]
+    artifacts: dict[str, Any] = Field(default_factory=dict)
     created: str
     started: str
     finished: str
+    error: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _drop_none(self, handler: Callable[[Any], dict[str, Any]]) -> dict[str, Any]:
+        return {key: value for key, value in handler(self).items() if value is not None}
+
+    @model_validator(mode="after")
+    def _validate_result_branch(self) -> AAPJobTemplateOutput:
+        if self.status == "failed" and self.error is None:
+            raise ValueError("failed result requires an error message.")
+        return self

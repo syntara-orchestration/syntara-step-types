@@ -27,7 +27,7 @@ authentication.
 | `diff_mode` | boolean | No | — | Enable diff mode. |
 | `execution_environment` | string | No | — | Reserved for a future prompt-on-launch override. |
 | `instance_group_id` / `instance_group_name` | integer / string | No | — | Instance group override. |
-| `timeout_seconds` | integer, 1–86400 | No | `3600` | Maximum time spent polling the running job. |
+| `timeout_seconds` | integer, 1–86400 | No | `3600` | Total time budget for resource lookup, launch, and job observation. |
 
 ## Outputs
 
@@ -39,8 +39,11 @@ authentication.
 | `artifacts` | object | Artifacts returned by Controller, or `{}`. |
 | `created`, `started`, `finished` | string | Controller timestamps, or empty strings when absent. |
 
-Controller states other than `successful` fail the step. The step cancels the
-Controller job when its SDK invocation is cancelled. HTTP and authentication
+The terminal output uses a `status` branch: `completed` for a successful AAP
+job and `failed` for `failed`, `error`, or `canceled`. Failed results preserve
+the job ID, URL, status, artifacts, and timestamps so the caller can report a
+node failure with useful AAP context. The step requests best-effort Controller
+cancellation when its SDK invocation is cancelled. HTTP and authentication
 errors are reported without logging credential values or Controller response
 bodies.
 
@@ -56,12 +59,19 @@ HTTP 401 and 403 responses map to authentication and authorization failures.
 Ambiguous 5xx responses to the launch request report `UNKNOWN` and are not
 retried, since AAP may already have created the job. Explicit launch throttling
 (HTTP 429) remains retryable; transient status-poll failures are retried while
-the polling timeout remains.
+the total execution budget remains.
 
 After AAP accepts the launch, the step emits one best-effort partial result
-with `job_id` and `job_url`, marked as the last partial update, before it starts
-polling. This is non-terminal; the step still completes only after the
-Controller job reaches a terminal state.
+with `status: "running"`, `job_id`, and `job_url`, marked as the last partial
+update, before it starts polling. This is non-terminal; the step still returns
+its terminal result only after the Controller job reaches a terminal state.
+
+If the job template enables **Prompt on Launch** for extra variables, the step
+adds a reserved correlation token and uses it to recover the job ID after an
+ambiguous launch response. Templates that do not accept arbitrary launch
+variables run without the token; an ambiguous launch then reports `UNKNOWN`
+without resending the launch request. Results larger than 1 MiB fail explicitly
+so artifact entries are never silently dropped.
 
 ## Trusted runtime context
 
