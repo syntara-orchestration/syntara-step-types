@@ -232,9 +232,7 @@ def test_cancellation_requests_controller_cancel_immediately(
     monkeypatch.setattr(executor, "_wait_for_next_poll", _skip_wait)
     _launch_route(side_effect=_launch)
     cancel = respx.post(CANCEL_URL).mock(return_value=httpx.Response(202))
-    poll = respx.get(STATUS_URL).mock(
-        return_value=httpx.Response(200, json=_job("running"))
-    )
+    poll = respx.get(STATUS_URL).mock(return_value=httpx.Response(200, json=_job("running")))
 
     with pytest.raises(AAPExecutionError) as exc_info:
         executor.execute_aap_job_template(_input(), CONNECTION, cancellation)

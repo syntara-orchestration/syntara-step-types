@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Mapping
 
+from syntara_aap_common import AAP_CREDENTIAL_NAME, to_step_failure
 from syntara_plugin.runtime import (
     ActionStep,
     ContainerInvocationError,
@@ -15,10 +16,9 @@ from syntara_plugin.runtime import (
     FailureCode,
     StepFailure,
 )
-from syntara_aap_common import AAP_CREDENTIAL_NAME, to_step_failure
 
-from ._models import AAPJobTemplateInput, AAPJobTemplateOutput
 from ._auth import resolve_aap_connection, validate_aap_integration
+from ._models import AAPJobTemplateInput, AAPJobTemplateOutput
 from .executor import (
     AAPAuthenticationError,
     AAPAuthorizationError,

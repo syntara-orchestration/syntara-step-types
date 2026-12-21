@@ -26,6 +26,8 @@ def test_aap_wf_requirements_match_lock() -> None:
     )
 
     def _pins(text: str) -> str:
-        return "\n".join(line for line in text.splitlines() if not line.startswith("#")).strip()
+        return "\n".join(
+            line for line in text.splitlines() if not line.lstrip().startswith("#")
+        ).strip()
 
     assert _pins(exported) == _pins(_REQUIREMENTS.read_text(encoding="utf-8"))

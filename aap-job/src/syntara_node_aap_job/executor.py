@@ -15,17 +15,18 @@ from typing import Any
 
 import httpx
 from syntara_aap_common import (
-    LAUNCH_TOKEN_EXTRA_VAR,
     LABEL_NAME_PATTERN,
-    MAX_LABELS,
-    MAX_LABEL_LENGTH,
+    LAUNCH_TOKEN_EXTRA_VAR,
     MAX_CONSECUTIVE_POLL_ERRORS,
+    MAX_LABEL_LENGTH,
+    MAX_LABELS,
     MAX_RESOLUTION_ATTEMPTS,
     POLL_INTERVAL_SECONDS,
     RESOLUTION_BACKOFF_SECONDS,
     build_http_verify,
     ensure_result_size,
 )
+
 from ._auth import AapResolvedAuth
 from ._models import AAPJobTemplateInput, AAPJobTemplateOutput
 
@@ -131,9 +132,7 @@ def _request_timeout(
         read_timeout = client_timeout.read or 30.0
         connect_timeout = client_timeout.connect or 10.0
     remaining = max(deadline - time.monotonic(), 0.001)
-    return httpx.Timeout(
-        min(read_timeout, remaining), connect=min(connect_timeout, remaining)
-    )
+    return httpx.Timeout(min(read_timeout, remaining), connect=min(connect_timeout, remaining))
 
 
 async def _await_with_execution_deadline[T](operation: Awaitable[T]) -> T:
@@ -209,9 +208,7 @@ def _response_results(response: httpx.Response, resource: str) -> list[Mapping[s
         raise AAPExecutionError(f"AAP returned an invalid {label} lookup response.") from exc
 
 
-async def _with_resolution_retries[T](
-    operation: Callable[[], Awaitable[T]], what: str
-) -> T:
+async def _with_resolution_retries[T](operation: Callable[[], Awaitable[T]], what: str) -> T:
     """Retry transient reads before the non-idempotent launch request."""
     last_error: AAPExecutionError | None = None
     for attempt in range(MAX_RESOLUTION_ATTEMPTS):
@@ -268,7 +265,9 @@ async def _template_details(
     try:
         details = response.json()
     except ValueError as exc:
-        raise AAPExecutionError("AAP returned invalid job template detail data.", retryable=True) from exc
+        raise AAPExecutionError(
+            "AAP returned invalid job template detail data.", retryable=True
+        ) from exc
     if not isinstance(details, Mapping):
         raise AAPExecutionError("AAP returned invalid job template detail data.", retryable=True)
     return details
@@ -304,8 +303,7 @@ async def _lookup_by_name(
     if len(results) != 1:
         if not results:
             raise AAPNotFoundError(
-                f"{label.capitalize()} '{name}' was not found in organization "
-                f"'{organization}'."
+                f"{label.capitalize()} '{name}' was not found in organization '{organization}'."
             )
         raise AAPExecutionError(
             f"Multiple {resource.replace('_', ' ')} named '{name}' were found in that organization."
@@ -539,11 +537,9 @@ async def _find_token_job(
             except (KeyError, TypeError, ValueError, OverflowError):
                 raise AAPOutcomeUnknownError(
                     "AAP returned an invalid job during launch reconciliation."
-                )
+                ) from None
     if len(matches) > 1:
-        raise AAPOutcomeUnknownError(
-            "AAP job launch reconciliation found multiple matching jobs."
-        )
+        raise AAPOutcomeUnknownError("AAP job launch reconciliation found multiple matching jobs.")
     return matches[0] if matches else None
 
 
@@ -556,9 +552,7 @@ async def _reconcile_launch(
     basic_auth: httpx.BasicAuth | None,
     reason: str,
 ) -> int:
-    adopted = await _find_token_job(
-        client, template_id, token, base_url, headers, basic_auth
-    )
+    adopted = await _find_token_job(client, template_id, token, base_url, headers, basic_auth)
     if adopted is None:
         raise AAPOutcomeUnknownError(
             f"The AAP job launch {reason}; no correlated job was found, and "
@@ -577,9 +571,7 @@ async def _launch_job(
     started: float | None = None,
 ) -> tuple[int, int]:
     if LAUNCH_TOKEN_EXTRA_VAR in config.extra_vars:
-        raise AAPInputError(
-            f"extra_vars must not use the reserved key '{LAUNCH_TOKEN_EXTRA_VAR}'."
-        )
+        raise AAPInputError(f"extra_vars must not use the reserved key '{LAUNCH_TOKEN_EXTRA_VAR}'.")
     organization = config.organization_id or config.organization_name
     if config.job_template_id is not None:
         template_id = config.job_template_id
@@ -704,7 +696,7 @@ async def _launch_job(
             ),
             json=body,
         )
-    except AAPOutcomeUnknownError as exc:
+    except AAPOutcomeUnknownError:
         if token is None:
             raise
         job_id = await _reconcile_launch(
@@ -807,7 +799,9 @@ async def _request_job_cancellation(
             )
         )
     except (httpx.HTTPError, TimeoutError) as exc:
-        logger.warning("Best-effort AAP job cancel request failed (job_id=%s): %s", job_id, type(exc).__name__)
+        logger.warning(
+            "Best-effort AAP job cancel request failed (job_id=%s): %s", job_id, type(exc).__name__
+        )
         return
     if not response.is_success:
         logger.warning(
@@ -906,9 +900,7 @@ async def _execute(
             )
             job_url = f"{base_url}/execution/jobs/playbook/{job_id}/output"
             if partial_result_reporter is not None:
-                partial_result_reporter(
-                    {"status": "running", "job_id": job_id, "job_url": job_url}
-                )
+                partial_result_reporter({"status": "running", "job_id": job_id, "job_url": job_url})
             if time.monotonic() >= execution_started + config.timeout_seconds:
                 raise AAPOutcomeUnknownError(
                     f"AAP job {job_id} launched successfully but the execution budget "
@@ -939,10 +931,7 @@ async def _execute(
     succeeded = final_status.lower() == "successful"
     error = None
     if not succeeded:
-        error = (
-            f"AAP job {job_id} failed with status: {final_status}. "
-            f"Controller output: {job_url}"
-        )
+        error = f"AAP job {job_id} failed with status: {final_status}. Controller output: {job_url}"
     output = AAPJobTemplateOutput(
         status="completed" if succeeded else "failed",
         job_id=job_id,
@@ -967,6 +956,4 @@ def execute_aap_job_template(
     """Run the async launch-and-poll sequence from the SDK's sync hook."""
     if cancellation is not None and cancellation.is_set():
         raise AAPCancelledError("AAP job execution was cancelled before starting.")
-    return asyncio.run(
-        _execute(config, connection, cancellation, partial_result_reporter)
-    )
+    return asyncio.run(_execute(config, connection, cancellation, partial_result_reporter))

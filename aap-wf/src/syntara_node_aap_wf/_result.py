@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from syntara_aap_common import MAX_RESULT_BYTES, ensure_result_size
+from syntara_aap_common import ensure_result_size
 
 from ._models import AapWfOutput
 

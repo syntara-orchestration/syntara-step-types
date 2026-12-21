@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import json
+from typing import Any, Literal, Protocol
 
 from syntara_plugin.runtime import ContainerInvocationError, FailureCode
 
 from .constants import MAX_RESULT_BYTES
 
 
-def ensure_result_size[T](output: T, result_name: str) -> T:
+class _ModelDump(Protocol):
+    def model_dump(self, *, mode: Literal["json"]) -> dict[str, Any]: ...
+
+
+def ensure_result_size[T: _ModelDump](output: T, result_name: str) -> T:
     """Reject an oversized serialized result without removing any fields."""
-    model_dump = getattr(output, "model_dump")
+    model_dump = output.model_dump
     serialized = json.dumps(model_dump(mode="json"), separators=(",", ":"))
     serialized_size = len(serialized.encode("utf-8"))
     if serialized_size > MAX_RESULT_BYTES:

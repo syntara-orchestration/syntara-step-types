@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 
+from syntara_aap_common import to_step_failure
 from syntara_plugin.runtime import (
     ActionStep,
     ContainerInvocationError,
@@ -14,7 +15,6 @@ from syntara_plugin.runtime import (
     FailureCode,
     StepFailure,
 )
-from syntara_aap_common import to_step_failure
 
 from ._auth import AAP_CREDENTIAL_NAME, resolve_aap_connection, validate_aap_integration
 from ._models import AapWfInput, AapWfOutput
@@ -28,6 +28,7 @@ __all__ = [
 
 # Hard admission limit: reserve 2 out of 10 gRPC threads for Cancel and Health RPCs.
 _EXECUTE_SEMAPHORE = threading.Semaphore(8)
+
 
 class AapWfStep(ActionStep[AapWfInput, AapWfOutput]):
     """Launch an AAP workflow job template and observe it to a terminal status.

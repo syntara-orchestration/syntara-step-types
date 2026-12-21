@@ -42,13 +42,13 @@ class AAPJobTemplateInput(BaseModel):
         if self.job_template_id is None and self.job_template_name and not has_organization:
             raise ValueError("organization_id or organization_name is required for name lookup")
         if self.inventory_id is None and self.inventory_name and not has_organization:
-            raise ValueError("organization_id or organization_name is required for inventory lookup")
-        if (
-            self.instance_group_id is None
-            and self.instance_group_name
-            and not has_organization
-        ):
-            raise ValueError("organization_id or organization_name is required for instance group lookup")
+            raise ValueError(
+                "organization_id or organization_name is required for inventory lookup"
+            )
+        if self.instance_group_id is None and self.instance_group_name and not has_organization:
+            raise ValueError(
+                "organization_id or organization_name is required for instance group lookup"
+            )
         return self
 
 

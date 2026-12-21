@@ -14,14 +14,15 @@ from ._auth import (
     validate_aap_integration,
 )
 from ._errors import to_step_failure
-from ._result import MAX_RESULT_BYTES, ensure_result_size
+from ._result import ensure_result_size
 from .constants import (
     LABEL_NAME_PATTERN,
     LAUNCH_TOKEN_EXTRA_VAR,
     MAX_CONSECUTIVE_POLL_ERRORS,
-    MAX_LABELS,
     MAX_LABEL_LENGTH,
+    MAX_LABELS,
     MAX_RESOLUTION_ATTEMPTS,
+    MAX_RESULT_BYTES,
     POLL_INTERVAL_SECONDS,
     RESOLUTION_BACKOFF_SECONDS,
 )

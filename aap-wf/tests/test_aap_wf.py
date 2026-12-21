@@ -41,9 +41,7 @@ _VALID_RUNTIME_CONTEXT = {
 
 
 def _mock_template_details() -> None:
-    respx.get(
-        "https://aap.example.com/api/controller/v2/workflow_job_templates/42/"
-    ).mock(
+    respx.get("https://aap.example.com/api/controller/v2/workflow_job_templates/42/").mock(
         return_value=httpx.Response(
             200,
             json={"id": 42, "organization": 1, "ask_variables_on_launch": True},

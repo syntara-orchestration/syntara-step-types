@@ -44,12 +44,16 @@ from syntara_aap_common import (
     LABEL_NAME_PATTERN,
     LAUNCH_TOKEN_EXTRA_VAR,
     MAX_CONSECUTIVE_POLL_ERRORS,
-    MAX_LABELS as MAX_LABELS_PER_WORKFLOW,
-    MAX_LABEL_LENGTH as MAX_LABEL_NAME_LENGTH,
     MAX_RESOLUTION_ATTEMPTS,
     POLL_INTERVAL_SECONDS,
     RESOLUTION_BACKOFF_SECONDS,
     build_http_verify,
+)
+from syntara_aap_common import (
+    MAX_LABEL_LENGTH as MAX_LABEL_NAME_LENGTH,
+)
+from syntara_aap_common import (
+    MAX_LABELS as MAX_LABELS_PER_WORKFLOW,
 )
 from syntara_plugin.runtime import ContainerInvocationError, FailureCode
 
@@ -222,7 +226,9 @@ def _response_results(
             failure_code,
             f"{what} returned invalid data.",
             retryable=retryable,
-            outcome="not_started" if failure_code != FailureCode.OUTCOME_UNKNOWN else "not_completed",
+            outcome="not_started"
+            if failure_code != FailureCode.OUTCOME_UNKNOWN
+            else "not_completed",
         ) from None
 
 
@@ -459,7 +465,11 @@ async def _resolve_label_id(aap: _AapClient, name: str, org_id: int) -> int:
                 f"Label '{name}' lookup after a creation conflict failed: HTTP {retry.status_code}.",
                 retryable=True,
             )
-        results = _response_results(retry, "Label lookup after a creation conflict") if retry.status_code == 200 else []
+        results = (
+            _response_results(retry, "Label lookup after a creation conflict")
+            if retry.status_code == 200
+            else []
+        )
         if not results:
             raise _failure(FailureCode.REMOTE_REJECTED, f"Label '{name}' creation conflicted.")
         return int(results[0]["id"])
@@ -674,7 +684,9 @@ async def _launch_attempt(
         # The POST may have been sent. Reconcile only when the template accepts
         # the internal extra-var; never blindly re-POST.
         if token is not None:
-            return await _reconcile_launch(aap, template_id, token, "sent but its response was lost")
+            return await _reconcile_launch(
+                aap, template_id, token, "sent but its response was lost"
+            )
         raise _failure(
             FailureCode.OUTCOME_UNKNOWN,
             "The AAP workflow launch response was lost; the workflow may have been created.",
@@ -705,9 +717,7 @@ async def _launch_attempt(
         job_id = int(response.json()["id"])
     except (ValueError, KeyError, TypeError) as exc:
         if token is not None:
-            return await _reconcile_launch(
-                aap, template_id, token, "returned an invalid response"
-            )
+            return await _reconcile_launch(aap, template_id, token, "returned an invalid response")
         raise _failure(
             FailureCode.OUTCOME_UNKNOWN,
             "AAP accepted the workflow launch but returned no usable job id.",
