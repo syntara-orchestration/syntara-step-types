@@ -49,8 +49,9 @@ RUN /app/.venv/bin/python -m pip wheel --no-cache-dir --no-deps \
         --no-deps /tmp/wheels/*.whl \
     && rm -rf /tmp/requirements.txt /tmp/wheels
 
-FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:fab851daa6db1c0738838023d517d1bdc74f3e80976f757d0f100b3e07297264 AS runtime
+FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:3b1420c115a2f9030683f9faf34c360b40ff17222690a0d764c9de4f71064be3 AS runtime
 
+USER 0
 WORKDIR /app
 
 COPY --from=builder /app/.venv /app/.venv
