@@ -8,12 +8,17 @@ packages:
   - python3.12-devel
   - rust-toolset
 
-# expat and glibc ship preinstalled in the ubi9/ubi:9.9 context image, so
-# `packages` (dnf install) is a no-op for them. `upgradePackages` maps to
-# `dnf upgrade`, which actually resolves a newer build when one is published.
+# expat, glibc, sqlite-libs and shadow-utils ship preinstalled in the
+# ubi9/ubi:9.9 context image, so `packages` (dnf install) is a no-op for
+# them. `upgradePackages` maps to `dnf upgrade`, which actually resolves a
+# newer build when one is published. The python builder's sqlite (not in
+# ubi:9.9) is handled via the Containerfile digest bump + microdnf upgrade.
 upgradePackages:
   - expat
   - glibc
+  - libxml2
+  - sqlite-libs
+  - shadow-utils
 
 contentOrigin:
   repos:
