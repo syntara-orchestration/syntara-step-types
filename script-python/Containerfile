@@ -39,9 +39,7 @@ ARG PRODUCT_VERSION="2026.8"
 ARG RELEASE="1"
 ARG SOURCE_COMMIT=""
 
-USER 0
 WORKDIR /app
-
 
 COPY LICENSE /licenses/LICENSE
 COPY --from=builder /app/.venv /app/.venv

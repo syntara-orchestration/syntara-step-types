@@ -34,9 +34,7 @@ RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
 
 FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:fab851daa6db1c0738838023d517d1bdc74f3e80976f757d0f100b3e07297264 AS runtime
 
-USER 0
 WORKDIR /app
-
 
 COPY LICENSE /licenses/LICENSE
 COPY --from=builder /app/.venv /app/.venv
