@@ -1,4 +1,4 @@
-FROM registry.access.redhat.com/ubi9/python-312:9.9 AS builder
+FROM registry.access.redhat.com/ubi9/python-312:9.9@sha256:8af138138d662b4a48329dcc7ea681390d0dad4b8b4e91beddcf89d089b552d8 AS builder
 
 USER 0
 WORKDIR /app
@@ -32,10 +32,12 @@ RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
             --requirement /app/requirements-konflux.txt; \
     fi
 
-FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9 AS runtime
+FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:fab851daa6db1c0738838023d517d1bdc74f3e80976f757d0f100b3e07297264 AS runtime
 
 USER 0
 WORKDIR /app
+
+RUN microdnf upgrade -y expat glibc libxml2 sqlite sqlite-libs shadow-utils && microdnf clean all
 
 COPY LICENSE /licenses/LICENSE
 COPY --from=builder /app/.venv /app/.venv
