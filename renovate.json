@@ -18,6 +18,15 @@
       "groupName": "syntara-plugin-packages",
       "ignoreUnstable": false,
       "respectLatest": false
+    },
+    {
+      "description": "Keep UBI base images current (registry.access.redhat.com)",
+      "matchManagers": ["docker"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["registry.access.redhat.com/ubi9/**", "registry.access.redhat.com/ubi8/**"],
+      "groupName": "ubi base images",
+      "labels": ["container-base-images"],
+      "schedule": ["before 6am on Monday"]
     }
   ]
 }

@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AirWorkflowSchedules">{}</component>
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="ALL" />
+  </component>
+  <component name="ChangeListManager">
+    <list default="true" id="7dc4753a-af59-4a27-8030-82ec216c78eb" name="Changes" comment="" />
+    <option name="SHOW_DIALOG" value="false" />
+    <option name="HIGHLIGHT_CONFLICTS" value="true" />
+    <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
+    <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="EmbeddingIndexingInfo">
+    <option name="cachedIndexableFilesCount" value="186" />
+    <option name="fileBasedEmbeddingIndicesEnabled" value="true" />
+  </component>
+  <component name="Git.Settings">
+    <option name="RECENT_BRANCH_BY_REPOSITORY">
+      <map>
+        <entry key="$PROJECT_DIR$" value="fix/rhsa-179595-libxml2" />
+      </map>
+    </option>
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="GitHubPullRequestSearchHistory">{
+  &quot;lastFilter&quot;: {
+    &quot;state&quot;: &quot;OPEN&quot;,
+    &quot;assignee&quot;: &quot;CFSNM&quot;
+  }
+}</component>
+  <component name="GithubPullRequestsUISettings">{
+  &quot;selectedUrlAndAccountId&quot;: {
+    &quot;url&quot;: &quot;https://github.com/syntara-orchestration/syntara-step-types.git&quot;,
+    &quot;accountId&quot;: &quot;07369bda-3003-42d6-9efa-ad1dfa9d8ca3&quot;
+  }
+}</component>
+  <component name="McpProjectServerCommands">
+    <commands />
+    <urls />
+  </component>
+  <component name="NextEditCompletionFeaturesState">
+    <decayedCancelled>
+      <entry key="MS100" value="2.1065155976803154" />
+      <entry key="MS500" value="4.825974515787667" />
+      <entry key="S2" value="6.327129118225861" />
+      <entry key="S5" value="6.718220233958878" />
+      <entry key="S10" value="6.8569047874778235" />
+      <entry key="S30" value="6.951801845256782" />
+      <entry key="S60" value="6.975837838542424" />
+      <entry key="M2" value="6.987903101707895" />
+      <entry key="M5" value="6.995157438493854" />
+      <entry key="M10" value="6.9975780850501685" />
+      <entry key="M15" value="6.998385249063879" />
+      <entry key="M30" value="6.999192554037914" />
+      <entry key="H1" value="6.999596259393719" />
+      <entry key="H2" value="6.999798125290333" />
+      <entry key="H4" value="6.9998990615435055" />
+      <entry key="D1" value="6.999983176770908" />
+      <entry key="W1" value="6.9999975966778125" />
+    </decayedCancelled>
+    <decayedSelected>
+      <entry key="MS100" value="0.0" />
+      <entry key="MS500" value="0.0" />
+      <entry key="S2" value="0.0" />
+      <entry key="S5" value="0.0" />
+      <entry key="S10" value="0.0" />
+      <entry key="S30" value="0.0" />
+      <entry key="S60" value="0.0" />
+      <entry key="M2" value="0.0" />
+      <entry key="M5" value="0.0" />
+      <entry key="M10" value="0.0" />
+      <entry key="M15" value="0.0" />
+      <entry key="M30" value="0.0" />
+      <entry key="H1" value="0.0" />
+      <entry key="H2" value="0.0" />
+      <entry key="H4" value="0.0" />
+      <entry key="D1" value="0.0" />
+      <entry key="W1" value="0.0" />
+    </decayedSelected>
+    <decayedShown>
+      <entry key="MS100" value="2.0261720422354164" />
+      <entry key="MS500" value="4.7744627913650195" />
+      <entry key="S2" value="6.3101449426299085" />
+      <entry key="S5" value="6.711021409363256" />
+      <entry key="S10" value="6.853234470338224" />
+      <entry key="S30" value="6.950562322351437" />
+      <entry key="S60" value="6.975216045789144" />
+      <entry key="M2" value="6.987591695930769" />
+      <entry key="M5" value="6.995032753724655" />
+      <entry key="M10" value="6.997515722238965" />
+      <entry key="M15" value="6.998343669315914" />
+      <entry key="M30" value="6.999171761893371" />
+      <entry key="H1" value="6.999585862753748" />
+      <entry key="H2" value="6.999792926828414" />
+      <entry key="H4" value="6.999896462277065" />
+      <entry key="D1" value="6.999982743554906" />
+      <entry key="W1" value="6.9999975347896894" />
+    </decayedShown>
+  </component>
+  <component name="ProjectColorInfo">{
+  &quot;associatedIndex&quot;: 2,
+  &quot;fromUser&quot;: false
+}</component>
+  <component name="ProjectId" id="3MY4pLb8E3VMYxYbFqy7qB4VXQa" />
+  <component name="ProjectViewState">
+    <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showLibraryContents" value="true" />
+  </component>
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "ASKED_SHARE_PROJECT_CONFIGURATION_FILES": "true",
+    "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "RunOnceActivity.MCP Project settings loaded": "true",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.git.unshallow": "true",
+    "RunOnceActivity.typescript.service.memoryLimit.init": "true",
+    "git-widget-placeholder": "#102 on fix/deps-sqlite-shadow-202612",
+    "last_opened_file_path": "/home/csannico/PycharmProjects/syntara-step-types",
+    "node.js.detected.package.eslint": "true",
+    "node.js.detected.package.tslint": "true",
+    "node.js.selected.package.eslint": "(autodetect)",
+    "node.js.selected.package.tslint": "(autodetect)",
+    "nodejs_package_manager_path": "npm",
+    "python.packages.toolwindow.project.migrated.to.right.top.v2": "true"
+  }
+}]]></component>
+  <component name="SharedIndexes">
+    <attachedChunks>
+      <set>
+        <option value="bundled-js-predefined-d6986cc7102b-9f26556bf277-JavaScript-PY-263.9005.85" />
+        <option value="bundled-python-sdk-a73a50669f77-05d4fc6e3bdb-com.jetbrains.pycharm.pro.sharedIndexes.bundled-PY-263.9005.85" />
+      </set>
+    </attachedChunks>
+  </component>
+  <component name="TaskManager">
+    <task active="true" id="Default" summary="Default task">
+      <changelist id="7dc4753a-af59-4a27-8030-82ec216c78eb" name="Changes" comment="" />
+      <created>1795514351367</created>
+      <option name="number" value="Default" />
+      <option name="presentableId" value="Default" />
+      <updated>1795514351367</updated>
+      <workItem from="1795514352382" duration="883000" />
+      <workItem from="1795598903782" duration="558000" />
+      <workItem from="1795608611239" duration="783000" />
+      <workItem from="1795686031333" duration="1166000" />
+      <workItem from="1795698410457" duration="1502000" />
+      <workItem from="1795720661681" duration="1195000" />
+      <workItem from="1795769303872" duration="599000" />
+      <workItem from="1796043955454" duration="749000" />
+      <workItem from="1796114886805" duration="996000" />
+      <workItem from="1796212254621" duration="1199000" />
+      <workItem from="1796293676799" duration="691000" />
+      <workItem from="1796378268404" duration="1199000" />
+      <workItem from="1796848995477" duration="596000" />
+      <workItem from="1797195532182" duration="69000" />
+      <workItem from="1797465316461" duration="72000" />
+      <workItem from="1797465395230" duration="704000" />
+      <workItem from="1797499628634" duration="1202000" />
+      <workItem from="1797599137679" duration="1195000" />
+      <workItem from="1797857144539" duration="1337000" />
+      <workItem from="1797939916610" duration="638000" />
+    </task>
+    <servers />
+  </component>
+  <component name="TypeScriptGeneratedFilesManager">
+    <option name="version" value="3" />
+  </component>
+</project>

@@ -57,7 +57,6 @@ FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:fab851daa6db1
 USER 0
 WORKDIR /app
 
-RUN microdnf upgrade -y expat glibc libxml2 sqlite sqlite-libs shadow-utils && microdnf clean all
 
 COPY --from=builder /app/.venv /app/.venv
 COPY runtime-common/src/syntara_runtime_server /app/src/syntara_runtime_server

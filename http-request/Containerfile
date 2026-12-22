@@ -42,7 +42,6 @@ ARG SOURCE_COMMIT=""
 USER 0
 WORKDIR /app
 
-RUN microdnf upgrade -y expat glibc libxml2 sqlite sqlite-libs shadow-utils && microdnf clean all
 
 COPY LICENSE /licenses/LICENSE
 COPY --from=builder /app/.venv /app/.venv
