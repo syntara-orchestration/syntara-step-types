@@ -14,3 +14,4 @@ __pycache__/
 /coverage.xml
 /aap-wf/dist/
 /dist/
+.idea/
