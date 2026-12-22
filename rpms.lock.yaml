@@ -32,20 +32,20 @@ arches:
     name: gcc-c++
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/appstream/os/Packages/g/glibc-devel-2.34-290.el9_9.2.aarch64.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/appstream/os/Packages/g/glibc-devel-2.34-290.el9_9.3.aarch64.rpm
     repoid: ubi-9-for-aarch64-appstream-rpms
-    size: 576893
-    checksum: sha256:3f8abeec1d485d3a75af600c94b8b5c08e925303d3912edfff4acb1f10774032
+    size: 576628
+    checksum: sha256:da001dd8f844412688875bc91baf03cf2ef7215c1ea629820d736e2bc1a4d662
     name: glibc-devel
-    evr: 2.34-290.el9_9.2
-    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/appstream/os/Packages/k/kernel-headers-5.14.0-741.35.1.el9_9.aarch64.rpm
+    evr: 2.34-290.el9_9.3
+    sourcerpm: glibc-2.34-290.el9_9.3.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/appstream/os/Packages/k/kernel-headers-5.14.0-741.38.1.el9_9.aarch64.rpm
     repoid: ubi-9-for-aarch64-appstream-rpms
-    size: 2808493
-    checksum: sha256:6413a328795a0b62a88f9b9740d28b0020fd6fbc93472f803d9506f2c6725491
+    size: 2830849
+    checksum: sha256:5d5f3e543ade95344ba3b89ce694036645aee781e162730d78aa46ad2d7f0d8b
     name: kernel-headers
-    evr: 5.14.0-741.35.1.el9_9
-    sourcerpm: kernel-5.14.0-741.35.1.el9_9.src.rpm
+    evr: 5.14.0-741.38.1.el9_9
+    sourcerpm: kernel-5.14.0-741.38.1.el9_9.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/appstream/os/Packages/l/libasan-11.5.0-17.el9_9.aarch64.rpm
     repoid: ubi-9-for-aarch64-appstream-rpms
     size: 411765
@@ -179,13 +179,6 @@ arches:
     name: elfutils-debuginfod-client
     evr: 0.195-1.el9
     sourcerpm: elfutils-0.195-1.el9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/baseos/os/Packages/e/expat-2.5.0-9.el9_9.11.aarch64.rpm
-    repoid: ubi-9-for-aarch64-baseos-rpms
-    size: 128797
-    checksum: sha256:b3eaf20e13fe2dbc0b50fa2905e47ae43b99f2b346703daea86f1a5e2dcb0071
-    name: expat
-    evr: 2.5.0-9.el9_9.11
-    sourcerpm: expat-2.5.0-9.el9_9.11.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/baseos/os/Packages/l/libatomic-11.5.0-17.el9_9.aarch64.rpm
     repoid: ubi-9-for-aarch64-baseos-rpms
     size: 28841
@@ -242,6 +235,13 @@ arches:
     name: pkgconf-pkg-config
     evr: 1.7.3-10.el9
     sourcerpm: pkgconf-1.7.3-10.el9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/baseos/os/Packages/s/shadow-utils-4.9-17.el9_9.1.aarch64.rpm
+    repoid: ubi-9-for-aarch64-baseos-rpms
+    size: 1251718
+    checksum: sha256:85a6326bb1158b41dd4c7382dcd59aba658eca9cc7d544791810dd651ae41ffd
+    name: shadow-utils
+    evr: 2:4.9-17.el9_9.1
+    sourcerpm: shadow-utils-4.9-17.el9_9.1.src.rpm
   source:
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/appstream/source/SRPMS/Packages/l/libmpc-1.2.1-4.el9.src.rpm
     repoid: ubi-9-for-aarch64-appstream-source-rpms
@@ -297,24 +297,18 @@ arches:
     checksum: sha256:a00d32dc79766db4a752dff64d98895da6044eaeab5faed411f7b00879601bbe
     name: elfutils
     evr: 0.195-1.el9
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/baseos/source/SRPMS/Packages/e/expat-2.5.0-9.el9_9.11.src.rpm
-    repoid: ubi-9-for-aarch64-baseos-source-rpms
-    size: 8435535
-    checksum: sha256:29dcf6adfab720e9112d4dff75459c7e39a92bada416f72b4920fa6d05471b8c
-    name: expat
-    evr: 2.5.0-9.el9_9.11
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/baseos/source/SRPMS/Packages/g/gcc-11.5.0-17.el9_9.src.rpm
     repoid: ubi-9-for-aarch64-baseos-source-rpms
     size: 81995623
     checksum: sha256:2b68dc5e93cbbf5151bfb7ecc436571c6f3cff0fee5d671bb41251e281e108c5
     name: gcc
     evr: 11.5.0-17.el9_9
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/baseos/source/SRPMS/Packages/g/glibc-2.34-290.el9_9.2.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/baseos/source/SRPMS/Packages/g/glibc-2.34-290.el9_9.3.src.rpm
     repoid: ubi-9-for-aarch64-baseos-source-rpms
-    size: 20530003
-    checksum: sha256:9416be5e03a730befdca057f06db0eb1c056ec23fa9d46e88e7b9a59af440353
+    size: 20530559
+    checksum: sha256:9b14ee3875d203518b7b50cd1acc28f1df6ccadda8aec1f34346192fa5995075
     name: glibc
-    evr: 2.34-290.el9_9.2
+    evr: 2.34-290.el9_9.3
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/baseos/source/SRPMS/Packages/l/libedit-3.1-39.20210216cvs.el9.src.rpm
     repoid: ubi-9-for-aarch64-baseos-source-rpms
     size: 536886
@@ -345,6 +339,12 @@ arches:
     checksum: sha256:4d53718592b298ca7c49665b1f4e7bd32dcb42cad15c89345585da9f20d4fcae
     name: pkgconf
     evr: 1.7.3-10.el9
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/aarch64/baseos/source/SRPMS/Packages/s/shadow-utils-4.9-17.el9_9.1.src.rpm
+    repoid: ubi-9-for-aarch64-baseos-source-rpms
+    size: 1756726
+    checksum: sha256:378d4c08558efbf53b3607d9990b3e69f17dece9082ab6acf5ae5e119b13d39e
+    name: shadow-utils
+    evr: 2:4.9-17.el9_9.1
   module_metadata: []
 - arch: x86_64
   packages:
@@ -376,27 +376,27 @@ arches:
     name: gcc-c++
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/g/glibc-devel-2.34-290.el9_9.2.x86_64.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/g/glibc-devel-2.34-290.el9_9.3.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
-    size: 46266
-    checksum: sha256:96240bba149cd8be734f7378393b448cf08bc460b2f3a78818f6b2644103f73e
+    size: 46042
+    checksum: sha256:2de95e6ebec46b5e4e2e7061ba29c8076dfabd16b96ad57b559ad2775e94518a
     name: glibc-devel
-    evr: 2.34-290.el9_9.2
-    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/g/glibc-headers-2.34-290.el9_9.2.x86_64.rpm
+    evr: 2.34-290.el9_9.3
+    sourcerpm: glibc-2.34-290.el9_9.3.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/g/glibc-headers-2.34-290.el9_9.3.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
-    size: 566703
-    checksum: sha256:1c3412d29073e83aae029c23bee09a27c24bc5166b2d6f68019ccc3a5e0471b8
+    size: 566597
+    checksum: sha256:617794509d02c1f8870d613bcb82f714e0f70886c5554f01709f53737ef535d5
     name: glibc-headers
-    evr: 2.34-290.el9_9.2
-    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/k/kernel-headers-5.14.0-741.35.1.el9_9.x86_64.rpm
+    evr: 2.34-290.el9_9.3
+    sourcerpm: glibc-2.34-290.el9_9.3.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/k/kernel-headers-5.14.0-741.38.1.el9_9.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
-    size: 2847785
-    checksum: sha256:91f842c4e22b497c0cde433fb5057c07d369370df68a3c4d180abc082612a78c
+    size: 2870113
+    checksum: sha256:c3f75624ea4d69e64f48c68d12e87b415d53e504e0b20d2c4e184bc761a5c79e
     name: kernel-headers
-    evr: 5.14.0-741.35.1.el9_9
-    sourcerpm: kernel-5.14.0-741.35.1.el9_9.src.rpm
+    evr: 5.14.0-741.38.1.el9_9
+    sourcerpm: kernel-5.14.0-741.38.1.el9_9.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/l/libmpc-1.2.1-4.el9.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
     size: 66075
@@ -516,13 +516,6 @@ arches:
     name: elfutils-debuginfod-client
     evr: 0.195-1.el9
     sourcerpm: elfutils-0.195-1.el9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/e/expat-2.5.0-9.el9_9.11.x86_64.rpm
-    repoid: ubi-9-for-x86_64-baseos-rpms
-    size: 133111
-    checksum: sha256:e3e3460ef658d0d867275ffd2a1a7d1f886bb8d92ce769a0f755410d0628f800
-    name: expat
-    evr: 2.5.0-9.el9_9.11
-    sourcerpm: expat-2.5.0-9.el9_9.11.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/l/libedit-3.1-39.20210216cvs.el9.x86_64.rpm
     repoid: ubi-9-for-x86_64-baseos-rpms
     size: 112056
@@ -572,6 +565,13 @@ arches:
     name: pkgconf-pkg-config
     evr: 1.7.3-10.el9
     sourcerpm: pkgconf-1.7.3-10.el9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/s/shadow-utils-4.9-17.el9_9.1.x86_64.rpm
+    repoid: ubi-9-for-x86_64-baseos-rpms
+    size: 1255940
+    checksum: sha256:70985920650edca3af71a85c5f03a623a13e8c98adc0e42bf3962d6ccc188968
+    name: shadow-utils
+    evr: 2:4.9-17.el9_9.1
+    sourcerpm: shadow-utils-4.9-17.el9_9.1.src.rpm
   source:
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/source/SRPMS/Packages/l/libmpc-1.2.1-4.el9.src.rpm
     repoid: ubi-9-for-x86_64-appstream-source-rpms
@@ -627,24 +627,18 @@ arches:
     checksum: sha256:a00d32dc79766db4a752dff64d98895da6044eaeab5faed411f7b00879601bbe
     name: elfutils
     evr: 0.195-1.el9
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/source/SRPMS/Packages/e/expat-2.5.0-9.el9_9.11.src.rpm
-    repoid: ubi-9-for-x86_64-baseos-source-rpms
-    size: 8435535
-    checksum: sha256:29dcf6adfab720e9112d4dff75459c7e39a92bada416f72b4920fa6d05471b8c
-    name: expat
-    evr: 2.5.0-9.el9_9.11
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/source/SRPMS/Packages/g/gcc-11.5.0-17.el9_9.src.rpm
     repoid: ubi-9-for-x86_64-baseos-source-rpms
     size: 81995623
     checksum: sha256:2b68dc5e93cbbf5151bfb7ecc436571c6f3cff0fee5d671bb41251e281e108c5
     name: gcc
     evr: 11.5.0-17.el9_9
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/source/SRPMS/Packages/g/glibc-2.34-290.el9_9.2.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/source/SRPMS/Packages/g/glibc-2.34-290.el9_9.3.src.rpm
     repoid: ubi-9-for-x86_64-baseos-source-rpms
-    size: 20530003
-    checksum: sha256:9416be5e03a730befdca057f06db0eb1c056ec23fa9d46e88e7b9a59af440353
+    size: 20530559
+    checksum: sha256:9b14ee3875d203518b7b50cd1acc28f1df6ccadda8aec1f34346192fa5995075
     name: glibc
-    evr: 2.34-290.el9_9.2
+    evr: 2.34-290.el9_9.3
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/source/SRPMS/Packages/l/libedit-3.1-39.20210216cvs.el9.src.rpm
     repoid: ubi-9-for-x86_64-baseos-source-rpms
     size: 536886
@@ -675,4 +669,10 @@ arches:
     checksum: sha256:4d53718592b298ca7c49665b1f4e7bd32dcb42cad15c89345585da9f20d4fcae
     name: pkgconf
     evr: 1.7.3-10.el9
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/source/SRPMS/Packages/s/shadow-utils-4.9-17.el9_9.1.src.rpm
+    repoid: ubi-9-for-x86_64-baseos-source-rpms
+    size: 1756726
+    checksum: sha256:378d4c08558efbf53b3607d9990b3e69f17dece9082ab6acf5ae5e119b13d39e
+    name: shadow-utils
+    evr: 2:4.9-17.el9_9.1
   module_metadata: []

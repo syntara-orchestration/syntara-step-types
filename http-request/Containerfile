@@ -1,5 +1,5 @@
 # Use explicit UBI 9.9 tags on this OpenShift-compatible base line.
-FROM registry.access.redhat.com/ubi9/python-312:9.9 AS builder
+FROM registry.access.redhat.com/ubi9/python-312:9.9@sha256:8af138138d662b4a48329dcc7ea681390d0dad4b8b4e91beddcf89d089b552d8 AS builder
 
 USER 0
 WORKDIR /app
@@ -33,7 +33,7 @@ RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
             --requirement /app/requirements-konflux.txt; \
     fi
 
-FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9 AS runtime
+FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:3b1420c115a2f9030683f9faf34c360b40ff17222690a0d764c9de4f71064be3 AS runtime
 
 ARG PRODUCT_VERSION="2026.8"
 ARG RELEASE="1"
