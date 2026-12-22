@@ -36,6 +36,45 @@ from .executor import (
 _EXECUTE_SEMAPHORE = threading.Semaphore(8)
 
 
+def _aap_error_to_step_failure(exc: AAPExecutionError) -> StepFailure:
+    if isinstance(exc, AAPCancelledError):
+        code, category, retryable = ErrorCode.CANCELLED, ErrorCategory.CANCELLED, False
+    elif isinstance(exc, AAPTimeoutError):
+        code, category, retryable = ErrorCode.TIMEOUT_EXCEEDED, ErrorCategory.TIMEOUT, False
+    elif isinstance(exc, AAPPolicyError):
+        code, category, retryable = ErrorCode.POLICY_DENIED, ErrorCategory.POLICY, False
+    elif isinstance(exc, AAPAuthenticationError):
+        code, category, retryable = (
+            ErrorCode.AUTHENTICATION_FAILED,
+            ErrorCategory.AUTHENTICATION,
+            False,
+        )
+    elif isinstance(exc, AAPAuthorizationError):
+        code, category, retryable = (
+            ErrorCode.AUTHORIZATION_FAILED,
+            ErrorCategory.AUTHORIZATION,
+            False,
+        )
+    elif isinstance(exc, AAPNotFoundError):
+        code, category, retryable = ErrorCode.NOT_FOUND, ErrorCategory.DEPENDENCY, False
+    elif isinstance(exc, AAPInputError):
+        code, category, retryable = ErrorCode.INVALID_INPUT, ErrorCategory.VALIDATION, False
+    elif isinstance(exc, AAPOutcomeUnknownError):
+        code, category, retryable = ErrorCode.UNKNOWN, ErrorCategory.UNKNOWN, False
+    elif exc.retryable:
+        code, category, retryable = ErrorCode.DEPENDENCY_FAILED, ErrorCategory.DEPENDENCY, True
+    else:
+        code, category, retryable = ErrorCode.BUSINESS_RULE_FAILED, ErrorCategory.BUSINESS, False
+    return StepFailure(
+        1,
+        str(exc),
+        str(exc),
+        code=code.value,
+        category=category,
+        retryable=retryable,
+    )
+
+
 class AAPJobTemplateStep(ActionStep[AAPJobTemplateInput, AAPJobTemplateOutput]):
     """Launch an AAP job template and wait for its terminal result."""
 
@@ -80,74 +119,7 @@ class AAPJobTemplateStep(ActionStep[AAPJobTemplateInput, AAPJobTemplateOutput]):
             except ContainerInvocationError as exc:
                 raise to_step_failure(exc) from exc
             except AAPExecutionError as exc:
-                if isinstance(exc, AAPCancelledError):
-                    code, category, retryable = (
-                        ErrorCode.CANCELLED,
-                        ErrorCategory.CANCELLED,
-                        False,
-                    )
-                elif isinstance(exc, AAPTimeoutError):
-                    code, category, retryable = (
-                        ErrorCode.TIMEOUT_EXCEEDED,
-                        ErrorCategory.TIMEOUT,
-                        False,
-                    )
-                elif isinstance(exc, AAPPolicyError):
-                    code, category, retryable = (
-                        ErrorCode.POLICY_DENIED,
-                        ErrorCategory.POLICY,
-                        False,
-                    )
-                elif isinstance(exc, AAPAuthenticationError):
-                    code, category, retryable = (
-                        ErrorCode.AUTHENTICATION_FAILED,
-                        ErrorCategory.AUTHENTICATION,
-                        False,
-                    )
-                elif isinstance(exc, AAPAuthorizationError):
-                    code, category, retryable = (
-                        ErrorCode.AUTHORIZATION_FAILED,
-                        ErrorCategory.AUTHORIZATION,
-                        False,
-                    )
-                elif isinstance(exc, AAPNotFoundError):
-                    code, category, retryable = (
-                        ErrorCode.NOT_FOUND,
-                        ErrorCategory.DEPENDENCY,
-                        False,
-                    )
-                elif isinstance(exc, AAPInputError):
-                    code, category, retryable = (
-                        ErrorCode.INVALID_INPUT,
-                        ErrorCategory.VALIDATION,
-                        False,
-                    )
-                elif isinstance(exc, AAPOutcomeUnknownError):
-                    code, category, retryable = (
-                        ErrorCode.UNKNOWN,
-                        ErrorCategory.UNKNOWN,
-                        False,
-                    )
-                elif exc.retryable:
-                    code, category, retryable = (
-                        ErrorCode.DEPENDENCY_FAILED,
-                        ErrorCategory.DEPENDENCY,
-                        True,
-                    )
-                else:
-                    code, category, retryable = (
-                        ErrorCode.BUSINESS_RULE_FAILED,
-                        ErrorCategory.BUSINESS,
-                        False,
-                    )
-                raise StepFailure(
-                    1,
-                    str(exc),
-                    str(exc),
-                    code=code.value,
-                    category=category,
-                    retryable=retryable,
-                ) from exc
+                raise _aap_error_to_step_failure(exc) from exc
         finally:
             _EXECUTE_SEMAPHORE.release()
 

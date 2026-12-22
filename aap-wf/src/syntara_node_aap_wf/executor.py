@@ -276,18 +276,37 @@ async def _lookup_single(
         ) from exc
 
 
+def _resolution_timeout(what: str) -> ContainerInvocationError:
+    return _failure(
+        FailureCode.TIMEOUT,
+        f"The AAP workflow step timed out during {what}; the workflow was not launched.",
+        outcome="not_started",
+    )
+
+
+def _raise_if_resolution_expired(
+    deadline: float, what: str, last_error: ContainerInvocationError | None
+) -> None:
+    if monotonic() >= deadline:
+        raise _resolution_timeout(what) from last_error
+
+
+def _resolution_retry_delay(
+    deadline: float, what: str, last_error: ContainerInvocationError | None
+) -> float:
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise _resolution_timeout(what) from last_error
+    return min(RESOLUTION_BACKOFF_SECONDS, remaining)
+
+
 async def _with_resolution_retries[T](
     operation: Callable[[], Awaitable[T]], what: str, deadline: float
 ) -> T:
     """Retry pre-launch reads on transient failures (connection loss included)."""
     last_error: ContainerInvocationError | None = None
     for attempt in range(MAX_RESOLUTION_ATTEMPTS):
-        if monotonic() >= deadline:
-            raise _failure(
-                FailureCode.TIMEOUT,
-                f"The AAP workflow step timed out during {what}; the workflow was not launched.",
-                outcome="not_started",
-            ) from last_error
+        _raise_if_resolution_expired(deadline, what, last_error)
         try:
             return await operation()
         except httpx.HTTPError as exc:
@@ -307,20 +326,8 @@ async def _with_resolution_retries[T](
             type(last_error).__name__ if last_error else "unknown",
             str(last_error)[:200] if last_error else "",
         )
-        remaining = deadline - monotonic()
-        if remaining <= 0:
-            raise _failure(
-                FailureCode.TIMEOUT,
-                f"The AAP workflow step timed out during {what}; the workflow was not launched.",
-                outcome="not_started",
-            ) from last_error
-        await asyncio.sleep(min(RESOLUTION_BACKOFF_SECONDS, remaining))
-    if monotonic() >= deadline:
-        raise _failure(
-            FailureCode.TIMEOUT,
-            f"The AAP workflow step timed out during {what}; the workflow was not launched.",
-            outcome="not_started",
-        ) from last_error
+        await asyncio.sleep(_resolution_retry_delay(deadline, what, last_error))
+    _raise_if_resolution_expired(deadline, what, last_error)
     raise _failure(
         FailureCode.UPSTREAM_TRANSIENT,
         f"{what} failed after {MAX_RESOLUTION_ATTEMPTS} attempts.",
@@ -434,8 +441,7 @@ async def _resolve_organization_id(aap: _AapClient, inputs: AapWfInput) -> int:
         ) from exc
 
 
-async def _resolve_label_id(aap: _AapClient, name: str, org_id: int) -> int:
-    """Return one label id, creating the label when AAP does not have it yet."""
+async def _lookup_label_results(aap: _AapClient, name: str, org_id: int) -> list[Mapping[str, Any]]:
     response = await aap.get(f"{AAP_API_PREFIX}/labels/", {"name": name, "organization": org_id})
     if response.status_code in (401, 403, 404):
         raise _map_status_error(response.status_code, f"label '{name}' lookup")
@@ -445,34 +451,42 @@ async def _resolve_label_id(aap: _AapClient, name: str, org_id: int) -> int:
             f"Label '{name}' lookup failed: HTTP {response.status_code}.",
             retryable=True,
         )
-    results = _response_results(response, "Label lookup")
-    if results:
-        try:
-            return int(results[0]["id"])
-        except (KeyError, TypeError, ValueError) as exc:
-            raise _failure(
-                FailureCode.REMOTE_REJECTED,
-                f"Label '{name}' lookup returned an invalid label ID.",
-                outcome="not_started",
-            ) from exc
-    # Label does not exist — create it (AAP's on-launch behavior).
+    return _response_results(response, "Label lookup")
+
+
+def _existing_label_id(name: str, results: list[Mapping[str, Any]]) -> int:
+    try:
+        return int(results[0]["id"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise _failure(
+            FailureCode.REMOTE_REJECTED,
+            f"Label '{name}' lookup returned an invalid label ID.",
+            outcome="not_started",
+        ) from exc
+
+
+async def _resolve_label_creation_conflict(aap: _AapClient, name: str, org_id: int) -> int:
+    retry = await aap.get(f"{AAP_API_PREFIX}/labels/", {"name": name, "organization": org_id})
+    if retry.status_code in LAUNCH_RETRYABLE_STATUSES or retry.status_code >= 500:
+        raise _failure(
+            FailureCode.UPSTREAM_TRANSIENT,
+            f"Label '{name}' lookup after a creation conflict failed: HTTP {retry.status_code}.",
+            retryable=True,
+        )
+    results = (
+        _response_results(retry, "Label lookup after a creation conflict")
+        if retry.status_code == 200
+        else []
+    )
+    if not results:
+        raise _failure(FailureCode.REMOTE_REJECTED, f"Label '{name}' creation conflicted.")
+    return int(results[0]["id"])
+
+
+async def _create_label(aap: _AapClient, name: str, org_id: int) -> int:
     create = await aap.post(f"{AAP_API_PREFIX}/labels/", {"name": name, "organization": org_id})
     if create.status_code == 409:
-        retry = await aap.get(f"{AAP_API_PREFIX}/labels/", {"name": name, "organization": org_id})
-        if retry.status_code in LAUNCH_RETRYABLE_STATUSES or retry.status_code >= 500:
-            raise _failure(
-                FailureCode.UPSTREAM_TRANSIENT,
-                f"Label '{name}' lookup after a creation conflict failed: HTTP {retry.status_code}.",
-                retryable=True,
-            )
-        results = (
-            _response_results(retry, "Label lookup after a creation conflict")
-            if retry.status_code == 200
-            else []
-        )
-        if not results:
-            raise _failure(FailureCode.REMOTE_REJECTED, f"Label '{name}' creation conflicted.")
-        return int(results[0]["id"])
+        return await _resolve_label_creation_conflict(aap, name, org_id)
     if create.status_code == 429 or create.status_code >= 500:
         raise _failure(
             FailureCode.UPSTREAM_TRANSIENT,
@@ -489,6 +503,15 @@ async def _resolve_label_id(aap: _AapClient, name: str, org_id: int) -> int:
             f"Label '{name}' creation returned an invalid label ID.",
             outcome="not_started",
         ) from exc
+
+
+async def _resolve_label_id(aap: _AapClient, name: str, org_id: int) -> int:
+    """Return one label id, creating the label when AAP does not have it yet."""
+    results = await _lookup_label_results(aap, name, org_id)
+    if results:
+        return _existing_label_id(name, results)
+    # Label does not exist — create it (AAP's on-launch behavior).
+    return await _create_label(aap, name, org_id)
 
 
 async def _template_details(aap: _AapClient, template_id: int) -> Mapping[str, Any]:

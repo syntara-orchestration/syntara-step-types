@@ -34,6 +34,9 @@ _RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 _RETRYABLE_LAUNCH_STATUS = frozenset({429})
 _AMBIGUOUS_LAUNCH_STATUS = frozenset({500, 502, 503, 504})
 _TERMINAL_STATUSES = frozenset({"successful", "failed", "error", "canceled"})
+_PRE_LAUNCH_TIMEOUT_MESSAGE = (
+    "AAP job execution timed out during pre-launch resolution; the job was not launched."
+)
 _RESOURCE_LABELS = {
     "job_templates": "job template",
     "inventories": "inventory",
@@ -213,10 +216,7 @@ async def _with_resolution_retries[T](operation: Callable[[], Awaitable[T]], wha
     last_error: AAPExecutionError | None = None
     for attempt in range(MAX_RESOLUTION_ATTEMPTS):
         deadline = _EXECUTION_DEADLINE.get()
-        if deadline is not None and time.monotonic() >= deadline:
-            raise AAPTimeoutError(
-                "AAP job execution timed out during pre-launch resolution; the job was not launched."
-            ) from last_error
+        _raise_if_resolution_expired(deadline, last_error)
         try:
             return await operation()
         except AAPExecutionError as exc:
@@ -228,23 +228,28 @@ async def _with_resolution_retries[T](operation: Callable[[], Awaitable[T]], wha
                 f"AAP {what} could not connect ({type(exc).__name__}).", retryable=True
             )
         if attempt + 1 < MAX_RESOLUTION_ATTEMPTS:
-            delay = RESOLUTION_BACKOFF_SECONDS
-            if deadline is not None:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise AAPTimeoutError(
-                        "AAP job execution timed out during pre-launch resolution; the job was not launched."
-                    ) from last_error
-                delay = min(delay, remaining)
-            await asyncio.sleep(delay)
+            await asyncio.sleep(_resolution_retry_delay(deadline, last_error))
     deadline = _EXECUTION_DEADLINE.get()
-    if deadline is not None and time.monotonic() >= deadline:
-        raise AAPTimeoutError(
-            "AAP job execution timed out during pre-launch resolution; the job was not launched."
-        ) from last_error
+    _raise_if_resolution_expired(deadline, last_error)
     raise AAPExecutionError(
         f"AAP {what} failed after {MAX_RESOLUTION_ATTEMPTS} attempts.", retryable=True
     ) from last_error
+
+
+def _raise_if_resolution_expired(
+    deadline: float | None, last_error: AAPExecutionError | None
+) -> None:
+    if deadline is not None and time.monotonic() >= deadline:
+        raise AAPTimeoutError(_PRE_LAUNCH_TIMEOUT_MESSAGE) from last_error
+
+
+def _resolution_retry_delay(deadline: float | None, last_error: AAPExecutionError | None) -> float:
+    if deadline is None:
+        return RESOLUTION_BACKOFF_SECONDS
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise AAPTimeoutError(_PRE_LAUNCH_TIMEOUT_MESSAGE) from last_error
+    return min(RESOLUTION_BACKOFF_SECONDS, remaining)
 
 
 async def _template_details(
@@ -670,9 +675,7 @@ async def _launch_job(
     if cancellation is not None and cancellation.is_set():
         raise AAPCancelledError("AAP job execution was cancelled before launch.")
     if started is not None and time.monotonic() - started >= config.timeout_seconds:
-        raise AAPTimeoutError(
-            "AAP job execution timed out during pre-launch resolution; the job was not launched."
-        )
+        raise AAPTimeoutError(_PRE_LAUNCH_TIMEOUT_MESSAGE)
 
     token: str | None = None
     if details.get("ask_variables_on_launch") is True:

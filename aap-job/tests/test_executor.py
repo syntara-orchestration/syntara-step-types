@@ -210,8 +210,9 @@ def test_execution_budget_includes_launch(monkeypatch: pytest.MonkeyPatch) -> No
         return 7, 42
 
     monkeypatch.setattr(executor, "_launch_job", _slow_launch)
+    job_input = _input(timeout_seconds=1)
     with pytest.raises(executor.AAPOutcomeUnknownError):
-        executor.execute_aap_job_template(_input(timeout_seconds=1), CONNECTION)
+        executor.execute_aap_job_template(job_input, CONNECTION)
 
 
 @respx.mock
