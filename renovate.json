@@ -1,6 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "baseBranchPatterns": ["devel"],
+  "baseBranchPatterns": [
+    "devel"
+  ],
   "extends": [
     "config:recommended",
     "customManagers:dockerfileVersions"
@@ -21,12 +23,24 @@
     },
     {
       "description": "Keep UBI base images current (registry.access.redhat.com)",
-      "matchManagers": ["docker"],
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["registry.access.redhat.com/ubi9/**", "registry.access.redhat.com/ubi8/**"],
+      "matchManagers": [
+        "docker"
+      ],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "registry.access.redhat.com/ubi9/**",
+        "registry.access.redhat.com/ubi8/**"
+      ],
       "groupName": "ubi base images",
-      "labels": ["container-base-images"],
-      "schedule": ["before 6am on Monday"]
+      "labels": [
+        "container-base-images"
+      ],
+      "schedule": [
+        "before 6am on Monday"
+      ],
+      "automerge": true
     }
   ]
 }
