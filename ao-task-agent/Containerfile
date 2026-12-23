@@ -1,4 +1,4 @@
-FROM registry.access.redhat.com/ubi9/python-312:9.9@sha256:8af138138d662b4a48329dcc7ea681390d0dad4b8b4e91beddcf89d089b552d8 AS builder
+FROM registry.access.redhat.com/ubi9/python-312:9.9@sha256:808aa8b97c56ff055beafc58f3bb37557ec422f97dcb78740434c04586d829a7 AS builder
 
 USER 0
 WORKDIR /app
@@ -32,7 +32,7 @@ RUN if [ -n "${PIP_FIND_LINKS:-}" ]; then \
             --requirement /app/requirements-konflux.txt; \
     fi
 
-FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:3b1420c115a2f9030683f9faf34c360b40ff17222690a0d764c9de4f71064be3 AS runtime
+FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:cefb10a01046bcbe82749dac7ec0a3ec94e6795a046ef92b32d5348b804cd5c7 AS runtime
 
 USER 0
 WORKDIR /app
