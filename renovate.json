@@ -10,7 +10,6 @@
   "enabledManagers": [
     "pep621",
     "custom.regex",
-    "docker",
     "dockerfile"
   ],
   "packageRules": [
@@ -26,7 +25,7 @@
     {
       "description": "Keep UBI base images current (registry.access.redhat.com)",
       "matchManagers": [
-        "docker"
+        "dockerfile"
       ],
       "matchDatasources": [
         "docker"
