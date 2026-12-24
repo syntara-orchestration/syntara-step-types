@@ -28,10 +28,12 @@ members = [
     "aap-wf",
     "ao-task-agent",
     "aap-job",
+    "aap-common",
 ]
 
 [tool.uv.sources]
 syntara-runtime-server = { workspace = true }
+syntara-aap-common = { workspace = true }
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -40,6 +42,7 @@ testpaths = [
     "http-request/tests",
     "aap-wf/tests",
     "aap-job/tests",
+    "aap-common/tests",
     "tests",
 ]
 addopts = "--import-mode=importlib"

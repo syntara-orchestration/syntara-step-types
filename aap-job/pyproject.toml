@@ -3,6 +3,7 @@ name = "syntara-node-aap-job"
 version = "0.1.0"
 requires-python = ">=3.12,<3.15"
 dependencies = [
+    "syntara-aap-common>=0.1.0",
     "syntara-plugin-contracts==0.1.0a9",
     "httpx>=0.28",
     "pyyaml>=6.0",
@@ -21,3 +22,18 @@ include = ["manifest.yaml"]
 "manifest.yaml" = "syntara_node_aap_job/manifest.yaml"
 "src/syntara_node_aap_job/integration.yaml" = "syntara_node_aap_job/integration.yaml"
 "src/syntara_node_aap_job/aap-credential.yaml" = "syntara_node_aap_job/aap-credential.yaml"
+"src/syntara_node_aap_job/extra-var-credential-0.yaml" = "syntara_node_aap_job/extra-var-credential-0.yaml"
+"src/syntara_node_aap_job/extra-var-credential-1.yaml" = "syntara_node_aap_job/extra-var-credential-1.yaml"
+"src/syntara_node_aap_job/extra-var-credential-2.yaml" = "syntara_node_aap_job/extra-var-credential-2.yaml"
+"src/syntara_node_aap_job/extra-var-credential-3.yaml" = "syntara_node_aap_job/extra-var-credential-3.yaml"
+"src/syntara_node_aap_job/extra-var-credential-4.yaml" = "syntara_node_aap_job/extra-var-credential-4.yaml"
+"src/syntara_node_aap_job/extra-var-credential-5.yaml" = "syntara_node_aap_job/extra-var-credential-5.yaml"
+"src/syntara_node_aap_job/extra-var-credential-6.yaml" = "syntara_node_aap_job/extra-var-credential-6.yaml"
+"src/syntara_node_aap_job/extra-var-credential-7.yaml" = "syntara_node_aap_job/extra-var-credential-7.yaml"
+"src/syntara_node_aap_job/extra-var-credential-8.yaml" = "syntara_node_aap_job/extra-var-credential-8.yaml"
+"src/syntara_node_aap_job/extra-var-credential-9.yaml" = "syntara_node_aap_job/extra-var-credential-9.yaml"
+"src/syntara_node_aap_job/extra-var-credential-10.yaml" = "syntara_node_aap_job/extra-var-credential-10.yaml"
+"src/syntara_node_aap_job/extra-var-credential-11.yaml" = "syntara_node_aap_job/extra-var-credential-11.yaml"
+"src/syntara_node_aap_job/extra-var-credential-12.yaml" = "syntara_node_aap_job/extra-var-credential-12.yaml"
+"src/syntara_node_aap_job/extra-var-credential-13.yaml" = "syntara_node_aap_job/extra-var-credential-13.yaml"
+"src/syntara_node_aap_job/extra-var-credential-14.yaml" = "syntara_node_aap_job/extra-var-credential-14.yaml"

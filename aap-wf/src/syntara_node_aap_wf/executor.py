@@ -43,6 +43,7 @@ import httpx
 from syntara_plugin.runtime import ContainerInvocationError, FailureCode
 
 from ._auth import AapResolvedAuth
+from ._models import LAUNCH_TOKEN_EXTRA_VAR as _LAUNCH_TOKEN_EXTRA_VAR
 from ._models import AapWfInput, AapWfOutput
 from ._result import bound_result_size, build_workflow_job_url
 
@@ -76,7 +77,7 @@ RESOLUTION_BACKOFF_SECONDS = 1.0
 # template" is forbidden — it can bind another author's run. A launch is
 # never re-POSTed: the v2 launch API has no idempotency mechanism, so a
 # second POST could duplicate the workflow.
-LAUNCH_TOKEN_EXTRA_VAR = "_syntara_launch_token"
+LAUNCH_TOKEN_EXTRA_VAR = _LAUNCH_TOKEN_EXTRA_VAR
 # A received 5xx does not prove the launch was rejected — a proxy can time
 # out after AAP accepted and created the job — so these statuses are
 # reconciled like a lost response. 429 is a throttle before acceptance and
@@ -486,11 +487,19 @@ async def _find_token_job(aap: _AapClient, template_id: int, token: str) -> int 
     try:
         response = await aap.get(lookup_url, {"page_size": 100})
     except httpx.HTTPError as exc:
+        logger.warning(
+            "AAP reconciliation lookup failed (template_id=%s, error=%r)", template_id, exc
+        )
         raise _failure(
             FailureCode.OUTCOME_UNKNOWN,
             "The AAP workflow launch response was lost and the reconciliation lookup failed.",
         ) from exc
     if response.status_code != 200:
+        logger.warning(
+            "AAP reconciliation lookup returned HTTP %s (template_id=%s)",
+            response.status_code,
+            template_id,
+        )
         raise _failure(
             FailureCode.OUTCOME_UNKNOWN,
             "The AAP workflow launch response was lost and the reconciliation "
@@ -523,23 +532,26 @@ async def _find_token_job(aap: _AapClient, template_id: int, token: str) -> int 
     return matches[0]
 
 
-async def _reconcile_launch(aap: _AapClient, template_id: int, token: str, what: str) -> int:
+async def _reconcile_launch(aap: _AapClient, template_id: int, token: str | None, what: str) -> int:
     """Resolve an uncertain launch through the correlation token.
 
     Adopts the correlated job when the lookup finds one; otherwise raises
     ``OUTCOME_UNKNOWN`` — an empty lookup is not proof the launch did not
     happen (the job may not be visible to the list endpoint yet), and a
-    second POST could duplicate the workflow.
+    second POST could duplicate the workflow. Without a token (the template
+    rejected extra variables, so none was sent) there is nothing to adopt
+    against and the outcome is simply unknown.
     """
-    adopted = await _find_token_job(aap, template_id, token)
-    if adopted is not None:
-        logger.info(
-            "Adopted correlated AAP workflow job after %s (template_id=%s, job_id=%s)",
-            what,
-            template_id,
-            adopted,
-        )
-        return adopted
+    if token is not None:
+        adopted = await _find_token_job(aap, template_id, token)
+        if adopted is not None:
+            logger.info(
+                "Adopted correlated AAP workflow job after %s (template_id=%s, job_id=%s)",
+                what,
+                template_id,
+                adopted,
+            )
+            return adopted
     raise _failure(
         FailureCode.OUTCOME_UNKNOWN,
         f"The AAP workflow launch request was {what}, and no correlated "
@@ -552,26 +564,56 @@ async def _launch_attempt(
     launch_url: str,
     body: dict[str, Any],
     template_id: int,
-    token: str,
+    token: str | None,
+    bare_body: dict[str, Any],
 ) -> int:
     """POST one launch attempt. Never re-POSTs after an uncertain outcome."""
     try:
         response = await aap.post(launch_url, body)
-    except httpx.ConnectError as exc:
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
         # The connection was never established — the POST was not delivered.
+        # A connect timeout proves the server was never reached, so it is
+        # safe to surface as transient exactly like a refused connection.
+        logger.warning(
+            "AAP workflow launch connection failed (template_id=%s, error=%r)",
+            template_id,
+            exc,
+        )
         raise _failure(
             FailureCode.UPSTREAM_TRANSIENT,
             "Failed to connect to AAP for the workflow launch.",
             retryable=True,
         ) from exc
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
         # The POST may have been sent — reconcile via the token. Adopt a
         # matching job; never adopt on status alone, never re-POST.
+        logger.warning(
+            "AAP workflow launch response lost (template_id=%s, error=%r)",
+            template_id,
+            exc,
+        )
         return await _reconcile_launch(aap, template_id, token, "sent but its response was lost")
 
+    if response.status_code == 400 and token is not None:
+        # A 400 is a validation rejection, so no job was created. When the
+        # template does not prompt for extra variables, AAP rejects the
+        # correlation token alongside any other non-survey key — retry once
+        # without it. Without the token, an uncertain launch can no longer
+        # be reconciled and reports an unknown outcome instead of adopting.
+        logger.info(
+            "AAP workflow launch rejected with HTTP 400 while carrying the "
+            "correlation token; retrying once without it (template_id=%s)",
+            template_id,
+        )
+        return await _launch_attempt(aap, launch_url, bare_body, template_id, None, bare_body)
     if response.status_code in AMBIGUOUS_LAUNCH_STATUSES:
         # A received 5xx does not prove rejection — a proxy can time out after
         # AAP accepted and created the job. Reconcile like a lost response.
+        logger.warning(
+            "AAP workflow launch returned an ambiguous HTTP %s (template_id=%s)",
+            response.status_code,
+            template_id,
+        )
         return await _reconcile_launch(
             aap, template_id, token, f"rejected with an ambiguous HTTP {response.status_code}"
         )
@@ -582,6 +624,15 @@ async def _launch_attempt(
             "Workflow job template launch rejected: HTTP 429.",
         )
     if response.status_code >= 400:
+        # The rejection body names the offending fields (for example which
+        # survey variable failed validation) — log a truncated excerpt so a
+        # rejected launch is diagnosable without a gateway-side trace.
+        logger.warning(
+            "AAP workflow launch rejected with HTTP %s (template_id=%s, body=%r)",
+            response.status_code,
+            template_id,
+            response.text[:300],
+        )
         raise _map_status_error(response.status_code, "workflow job template launch")
     try:
         job_id = int(response.json()["id"])
@@ -601,6 +652,7 @@ async def _launch(
     inputs: AapWfInput,
     cancellation: Event | None,
     deadline: float,
+    secret_extra_vars: Mapping[str, Any] | None = None,
 ) -> tuple[int, int]:
     """Resolve overrides and launch. Returns (job_id, template_id).
 
@@ -615,7 +667,9 @@ async def _launch(
             "The AAP workflow step was cancelled before launching.",
             outcome="not_started",
         )
-    if LAUNCH_TOKEN_EXTRA_VAR in inputs.extra_vars:
+    if LAUNCH_TOKEN_EXTRA_VAR in inputs.extra_vars or (
+        secret_extra_vars is not None and LAUNCH_TOKEN_EXTRA_VAR in secret_extra_vars
+    ):
         raise _failure(
             FailureCode.INVALID_INPUT,
             f"extra_vars must not use the reserved key '{LAUNCH_TOKEN_EXTRA_VAR}'.",
@@ -647,10 +701,20 @@ async def _launch(
             outcome="not_started",
         )
     # The launch carries a unique correlation token used to reconcile an
-    # uncertain (lost or ambiguous) response without re-POSTing.
+    # uncertain (lost or ambiguous) response without re-POSTing. Resolved
+    # Secret Value credentials overlay the literal extra_vars at the last
+    # moment before launch (mirroring the in-process activity), and the
+    # correlation token always wins over both so reconciliation stays sound.
+    base_extra_vars = {**merged_extra_vars, **(secret_extra_vars or {})}
     token = uuid.uuid4().hex
-    body["extra_vars"] = {**merged_extra_vars, LAUNCH_TOKEN_EXTRA_VAR: token}
-    job_id = await _launch_attempt(aap, launch_url, body, template_id, token)
+    body["extra_vars"] = {**base_extra_vars, LAUNCH_TOKEN_EXTRA_VAR: token}
+    # The token-less fallback for templates whose survey validation rejects
+    # non-survey extra_vars keys: identical body, no correlation token.
+    if base_extra_vars:
+        bare_body = {**body, "extra_vars": base_extra_vars}
+    else:
+        bare_body = {key: value for key, value in body.items() if key != "extra_vars"}
+    job_id = await _launch_attempt(aap, launch_url, body, template_id, token, bare_body)
     return job_id, template_id
 
 
@@ -792,6 +856,7 @@ async def _execute(
     connection: AapResolvedAuth,
     cancellation: Event | None,
     partial_result_reporter: Callable[[Mapping[str, Any]], None] | None,
+    secret_extra_vars: Mapping[str, Any] | None = None,
 ) -> AapWfOutput:
     verify = _http_verify(connection)
     # The budget covers resolution, launch, and observation from the start of
@@ -802,7 +867,7 @@ async def _execute(
     )
     async with httpx.AsyncClient(verify=verify, timeout=HTTP_TIMEOUT, trust_env=False) as client:
         aap = _AapClient(client, connection, deadline)
-        job_id, _template_id = await _launch(aap, inputs, cancellation, deadline)
+        job_id, _template_id = await _launch(aap, inputs, cancellation, deadline, secret_extra_vars)
         if partial_result_reporter is not None:
             partial_result_reporter(
                 {
@@ -831,6 +896,7 @@ def execute_aap_wf(
     cancellation: Event | None = None,
     *,
     partial_result_reporter: Callable[[Mapping[str, Any]], None] | None = None,
+    secret_extra_vars: Mapping[str, Any] | None = None,
 ) -> AapWfOutput:
     """Run the async AAP workflow operation from the synchronous SDK hook."""
     if cancellation is not None and cancellation.is_set():
@@ -839,4 +905,6 @@ def execute_aap_wf(
             "The AAP workflow step was cancelled before starting.",
             outcome="not_started",
         )
-    return asyncio.run(_execute(inputs, connection, cancellation, partial_result_reporter))
+    return asyncio.run(
+        _execute(inputs, connection, cancellation, partial_result_reporter, secret_extra_vars)
+    )

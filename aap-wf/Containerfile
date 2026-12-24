@@ -59,6 +59,7 @@ WORKDIR /app
 
 COPY --from=builder /app/.venv /app/.venv
 COPY runtime-common/src/syntara_runtime_server /app/src/syntara_runtime_server
+COPY aap-common/src/syntara_aap_common /app/src/syntara_aap_common
 # Conforma/Enterprise Contract requires the license in the image.
 COPY LICENSE /licenses/LICENSE
 ARG PRODUCT_VERSION="2026.8"

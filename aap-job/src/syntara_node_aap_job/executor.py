@@ -406,6 +406,7 @@ async def _launch_job(
     headers: dict[str, str],
     basic_auth: httpx.BasicAuth | None,
     cancellation: Event | None = None,
+    secret_extra_vars: Mapping[str, Any] | None = None,
 ) -> tuple[int, int]:
     if config.job_template_id is not None:
         template_id = config.job_template_id
@@ -471,6 +472,12 @@ async def _launch_job(
         )
         if include_optional or value:
             body[api_name] = value
+    if secret_extra_vars:
+        # Overlay resolved Secret Value credentials on the literal extra_vars
+        # at the last moment before launch, mirroring the in-process activity
+        # (merge_extra_var_secrets). The resolved values live only in this
+        # launch body — never in the step input, results, or error surfaces.
+        body["extra_vars"] = {**body.get("extra_vars", {}), **secret_extra_vars}
     if config.labels:
         body["labels"] = await _resolve_labels(
             client,
@@ -676,6 +683,7 @@ async def _execute(
     credential: dict[str, Any],
     cancellation: Event | None,
     partial_result_reporter: Callable[[Mapping[str, Any]], None] | None,
+    secret_extra_vars: Mapping[str, Any] | None = None,
 ) -> AAPJobTemplateOutput:
     base_url, verify = _endpoint_and_tls(context_values)
     headers, basic_auth = _auth(credential)
@@ -683,7 +691,13 @@ async def _execute(
     try:
         async with httpx.AsyncClient(verify=verify, timeout=timeout) as client:
             job_id, _template_id = await _launch_job(
-                client, config, base_url, headers, basic_auth, cancellation
+                client,
+                config,
+                base_url,
+                headers,
+                basic_auth,
+                cancellation,
+                secret_extra_vars,
             )
             job_url = f"{base_url}/execution/jobs/playbook/{job_id}/output"
             if partial_result_reporter is not None:
@@ -735,10 +749,18 @@ def execute_aap_job_template(
     cancellation: Event | None = None,
     *,
     partial_result_reporter: Callable[[Mapping[str, Any]], None] | None = None,
+    secret_extra_vars: Mapping[str, Any] | None = None,
 ) -> AAPJobTemplateOutput:
     """Run the async launch-and-poll sequence from the SDK's sync hook."""
     if cancellation is not None and cancellation.is_set():
         raise AAPCancelledError("AAP job execution was cancelled before starting.")
     return asyncio.run(
-        _execute(config, context_values, credential, cancellation, partial_result_reporter)
+        _execute(
+            config,
+            context_values,
+            credential,
+            cancellation,
+            partial_result_reporter,
+            secret_extra_vars,
+        )
     )

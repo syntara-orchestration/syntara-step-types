@@ -55,6 +55,7 @@ USER 0
 WORKDIR /app
 
 COPY --from=builder /app/.venv /app/.venv
+COPY aap-common/src/syntara_aap_common /app/src/syntara_aap_common
 COPY aap-job/runtime.json /etc/syntara/runtime.json
 COPY aap-job/registration-manifest.json /opt/syntara/registration-manifest.json
 # Conforma/Enterprise Contract requires the license in the image.

@@ -4,6 +4,7 @@ requires-python = ">=3.12, <3.15"
 
 [manifest]
 members = [
+    "syntara-aap-common",
     "syntara-node-aap-job",
     "syntara-node-aap-wf",
     "syntara-node-ao-task-agent",
@@ -819,6 +820,23 @@ wheels = [
 ]
 
 [[package]]
+name = "syntara-aap-common"
+version = "0.1.0"
+source = { editable = "aap-common" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "syntara-plugin-contracts" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.10" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "syntara-plugin-contracts", specifier = ">=0.1.0a9" },
+]
+
+[[package]]
 name = "syntara-node-aap-job"
 version = "0.1.0"
 source = { editable = "aap-job" }
@@ -826,6 +844,7 @@ dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
     { name = "pyyaml" },
+    { name = "syntara-aap-common" },
     { name = "syntara-plugin-contracts" },
 ]
 
@@ -834,6 +853,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
     { name = "pydantic", specifier = ">=2.10" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "syntara-aap-common", editable = "aap-common" },
     { name = "syntara-plugin-contracts", specifier = "==0.1.0a9" },
 ]
 
@@ -844,6 +864,7 @@ source = { editable = "aap-wf" }
 dependencies = [
     { name = "httpx" },
     { name = "pyyaml" },
+    { name = "syntara-aap-common" },
     { name = "syntara-plugin-contracts" },
     { name = "syntara-runtime-server" },
 ]
@@ -852,6 +873,7 @@ dependencies = [
 requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "syntara-aap-common", editable = "aap-common" },
     { name = "syntara-plugin-contracts", specifier = ">=0.1.0a9" },
     { name = "syntara-runtime-server", editable = "runtime-common" },
 ]

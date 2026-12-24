@@ -47,6 +47,7 @@ container receives the resolved endpoint and credential.
 | `organization_id` | integer | no | Organization ID (takes precedence over name) |
 | `organization_name` | string | with name lookup | Organization name |
 | `extra_vars` | object | no | Extra variables for the workflow |
+| `extra_var_credentials` | object | no | Binds extra_vars variable names to Secret Value credential UUIDs; see [Credential-bound extra_vars](#credential-bound-extra_vars) |
 | `limit` | string | no | Limit execution to specific hosts |
 | `scm_branch` | string | no | Source control branch override |
 | `tags` | string | no | Tags to run (comma-separated; sent as `job_tags`) |
@@ -98,6 +99,7 @@ left fails terminally.
 | --- | --- | --- | --- |
 | Connection never established (before launch POST) | `UPSTREAM_TRANSIENT` | yes | Bounded internal retries on pre-launch reads |
 | Launch response lost (POST may have been sent) | `OUTCOME_UNKNOWN` | no | Reconciled via the correlation token; never blindly re-POSTed |
+| Launch HTTP 400 while the token is included | — (retry) | — | AAP rejects extra_vars keys the template does not prompt for (survey validation), including the correlation token. A 400 creates no job, so the launch is retried once without the token |
 | Launch HTTP 401 / 403 / 404 | `AUTHENTICATION_FAILED` / `AUTHORIZATION_FAILED` / `NOT_FOUND` | no | |
 | Launch HTTP 429 | `REMOTE_REJECTED` | no | Throttled before acceptance — the launch did not happen |
 | Launch HTTP 500 / 502 / 503 / 504 | `OUTCOME_UNKNOWN` | no | Ambiguous: a proxy may fail after AAP created the job. Reconciled via the correlation token — the matched job is adopted, otherwise the outcome is unknown. Never treat as definitive rejection or relaunch |
@@ -111,6 +113,30 @@ A parent that reaches a failure status is a **completed observation**: the step
 does not fail the SDK invocation, it returns the failed result branch with the
 preserved fields; AO must map `status == "failed"` to node failure
 (AAP-98908).
+
+## Credential-bound extra_vars
+
+`extra_var_credentials` binds extra_vars variable names (for example survey
+passwords) to Secret Value credentials by canonical credential UUID, with the
+same rules as the in-process activities: literal UUIDs only, non-empty
+unpadded names, and no literal `extra_vars` value for a bound variable
+(AAP-104204 / AAP-106325). A binding may not target the reserved
+correlation-token key `_syntara_launch_token`.
+
+Resolved secrets are delivered through the Execution Plane credential
+mechanism — the indexed `syntara.aap.extra-var-0` … `-14` recipes — and merged
+into the launch `extra_vars` only inside the container, immediately before the
+launch request. The correlation token is applied after the overlay, so
+reconciliation stays sound; when the template does not prompt for extra
+variables, AAP rejects the token and the launch is retried once without it
+(losing reconciliation — uncertain outcomes then report `OUTCOME_UNKNOWN`
+without adoption). Secrets never appear in stored inputs, step
+results, partial results, or error messages. The orchestrator projects the
+binding-slot ordering through the non-secret runtime context key
+`aapExtraVarNames`; a missing or mismatched projection fails closed with
+`POLICY_DENIED` before any launch. See
+[`docs/aap-extra-var-credentials.md`](../docs/aap-extra-var-credentials.md)
+for the full delivery contract.
 
 ## Cancellation behavior
 

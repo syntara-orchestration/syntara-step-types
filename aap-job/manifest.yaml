@@ -46,6 +46,22 @@ spec:
           type: object
           additionalProperties: true
           description: Extra variables passed to the job template.
+        extra_var_credentials:
+          type: object
+          maxProperties: 15
+          description: >-
+            Binds extra_vars variable names to Secret Value credentials by
+            canonical credential UUID. Bound variables must not also carry a
+            literal value in extra_vars; resolved values are merged into the
+            launch body only at launch time and never appear in stored inputs,
+            API responses, or audit events.
+          propertyNames:
+            minLength: 1
+            pattern: "^\\S(.*\\S)?$"
+          additionalProperties:
+            type: string
+            format: uuid
+            pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         limit:
           type: string
         tags:

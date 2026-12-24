@@ -2,5 +2,8 @@
   "workflow_job_template_name": "example-workflow",
   "organization_name": "Default",
   "extra_vars": {},
+  "extra_var_credentials": {
+    "survey_password": "01234567-89ab-cdef-0123-456789abcdef"
+  },
   "timeout": 3600
 }
