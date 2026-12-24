@@ -10,7 +10,6 @@
   "enabledManagers": [
     "pep621",
     "custom.regex",
-    "docker",
     "dockerfile"
   ],
   "packageRules": [
@@ -26,7 +25,7 @@
     {
       "description": "Keep UBI base images current (registry.access.redhat.com)",
       "matchManagers": [
-        "docker"
+        "dockerfile"
       ],
       "matchDatasources": [
         "docker"
@@ -39,6 +38,26 @@
         "container-base-images"
       ],
       "automerge": true
+    },
+    {
+      "matchPackageNames": [
+        "quay.io/aap-ci/*"
+      ],
+      "automerge": true
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track Konflux Tekton bundle images (quay.io/aap-ci catalog) pinned as version@digest",
+      "managerFilePatterns": [
+        "/^\\.tekton/.*\\.yaml$/"
+      ],
+      "matchStrings": [
+        "value: (?<depName>quay\\.io/aap-ci/tekton-catalog/pipeline/[^:]+):(?<currentValue>[^@]+)@(?<currentDigest>sha256:[a-f0-9]+)"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
     }
   ]
 }
