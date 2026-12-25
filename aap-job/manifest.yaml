@@ -17,6 +17,8 @@ spec:
       additionalProperties: false
       anyOf:
         - required: [job_template_id]
+        - required: [job_template_name, organization_id]
+        - required: [job_template_name, organizationId]
         - required: [job_template_name, organization_name]
       properties:
         job_template_id:
@@ -25,7 +27,7 @@ spec:
           description: AAP job template ID; takes precedence over job_template_name.
         job_template_name:
           type: string
-          description: Job template name, resolved within organization_name.
+          description: Job template name, resolved within the selected organization.
         organizationId:
           type: integer
           minimum: 1
@@ -36,7 +38,7 @@ spec:
           description: AAP organization ID, used for label resolution.
         organization_name:
           type: string
-          description: Required for name-based template, inventory, instance group, or label lookup.
+          description: Organization selector for name-based template, inventory, instance group, or label lookup.
         inventory_id:
           type: integer
           minimum: 1
@@ -94,30 +96,73 @@ spec:
           minimum: 1
           maximum: 86400
           default: 3600
+          description: Total time budget for resource lookup, launch, and job observation.
   output:
     kind: inline
     value:
       $schema: https://json-schema.org/draft/2020-12/schema
-      type: object
-      additionalProperties: false
-      required: [job_id, job_url, job_status, artifacts, created, started, finished]
-      properties:
-        job_id:
-          type: integer
-        job_url:
-          type: string
-        job_status:
-          type: string
-          description: AAP terminal job status; successful jobs return completed step results.
-        artifacts:
+      oneOf:
+        - title: Completed Result
           type: object
-          additionalProperties: true
-        created:
-          type: string
-        started:
-          type: string
-        finished:
-          type: string
+          additionalProperties: false
+          required: [status, job_id, job_url, job_status, artifacts, created, started, finished]
+          properties:
+            status:
+              type: string
+              const: completed
+            job_id:
+              type: integer
+            job_url:
+              type: string
+            job_status:
+              type: string
+            artifacts:
+              type: object
+              additionalProperties: true
+            created:
+              type: string
+            started:
+              type: string
+            finished:
+              type: string
+        - title: Failed Result
+          type: object
+          additionalProperties: false
+          required: [status, error, job_id, job_url, job_status]
+          properties:
+            status:
+              type: string
+              const: failed
+            error:
+              type: string
+            job_id:
+              type: integer
+            job_url:
+              type: string
+            job_status:
+              type: string
+            artifacts:
+              type: object
+              additionalProperties: true
+            created:
+              type: string
+            started:
+              type: string
+            finished:
+              type: string
+        - title: Running Partial Result
+          description: Reported after launch while the step observes the AAP job.
+          type: object
+          additionalProperties: false
+          required: [status, job_id, job_url]
+          properties:
+            status:
+              type: string
+              const: running
+            job_id:
+              type: integer
+            job_url:
+              type: string
   error:
     kind: inline
     value:

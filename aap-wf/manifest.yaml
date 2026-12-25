@@ -84,9 +84,8 @@ spec:
       description: >-
         Terminal results preserve the in-process adapter's discriminated union
         on status. Running Partial Result is emitted while the workflow is
-        being observed. Artifacts are truncated (largest keys dropped, listed
-        under __syntara_truncated_artifacts__) when the serialized result would
-        exceed the 1 MiB SDK limit; workflow identity fields are never dropped.
+        being observed. Results exceeding the 1 MiB SDK limit fail explicitly;
+        artifact entries are never truncated.
       oneOf:
         - title: Completed Result
           type: object

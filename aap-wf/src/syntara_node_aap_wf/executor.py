@@ -30,8 +30,8 @@ Mirrors the in-process adapter (``aap_workflow_job_template_activity.py`` and
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-import re
 import ssl
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -40,6 +40,21 @@ from time import monotonic
 from typing import Any
 
 import httpx
+from syntara_aap_common import (
+    LABEL_NAME_PATTERN,
+    LAUNCH_TOKEN_EXTRA_VAR,
+    MAX_CONSECUTIVE_POLL_ERRORS,
+    MAX_RESOLUTION_ATTEMPTS,
+    POLL_INTERVAL_SECONDS,
+    RESOLUTION_BACKOFF_SECONDS,
+    build_http_verify,
+)
+from syntara_aap_common import (
+    MAX_LABEL_LENGTH as MAX_LABEL_NAME_LENGTH,
+)
+from syntara_aap_common import (
+    MAX_LABELS as MAX_LABELS_PER_WORKFLOW,
+)
 from syntara_plugin.runtime import ContainerInvocationError, FailureCode
 
 from ._auth import AapResolvedAuth
@@ -51,7 +66,6 @@ logger = logging.getLogger(__name__)
 AAP_API_PREFIX = "/api/controller/v2"
 
 # Implementation settings (not author inputs — plan Step 3).
-POLL_INTERVAL_SECONDS = 5.0  # AAP recommendation, matches aap_poll_interval_seconds
 DEFAULT_TIMEOUT_SECONDS = 3600  # matches the adapter's engine-timeout default
 HTTP_TIMEOUT = httpx.Timeout(30.0, connect=10.0)  # matches the adapter's client
 
@@ -63,11 +77,6 @@ FAILURE_STATUSES = frozenset({"failed", "error", "canceled"})
 # a launch 500 may be a real rejection). Poll-phase adds 500 (idempotent GET).
 LAUNCH_RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
 TRANSIENT_POLL_STATUSES = LAUNCH_RETRYABLE_STATUSES | {500}
-MAX_CONSECUTIVE_POLL_ERRORS = 5  # matches aap_common.py
-
-# Pre-launch resolution retries for connection loss / retryable statuses.
-MAX_RESOLUTION_ATTEMPTS = 3
-RESOLUTION_BACKOFF_SECONDS = 1.0
 
 # Uncertain-launch reconciliation (plan Step 5): each launch carries a unique
 # correlation token in a reserved extra_vars key. A lost or ambiguous (5xx)
@@ -76,17 +85,11 @@ RESOLUTION_BACKOFF_SECONDS = 1.0
 # template" is forbidden — it can bind another author's run. A launch is
 # never re-POSTed: the v2 launch API has no idempotency mechanism, so a
 # second POST could duplicate the workflow.
-LAUNCH_TOKEN_EXTRA_VAR = "_syntara_launch_token"
 # A received 5xx does not prove the launch was rejected — a proxy can time
 # out after AAP accepted and created the job — so these statuses are
 # reconciled like a lost response. 429 is a throttle before acceptance and
 # stays REMOTE_REJECTED.
 AMBIGUOUS_LAUNCH_STATUSES = frozenset({500, 502, 503, 504})
-
-# Label guards (aap_common.py security limits).
-MAX_LABELS_PER_WORKFLOW = 100
-MAX_LABEL_NAME_LENGTH = 512
-LABEL_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9 ._-]+$")
 
 
 def _failure(
@@ -117,13 +120,7 @@ def _http_verify(connection: AapResolvedAuth) -> bool | ssl.SSLContext:
     loaded into an ssl.SSLContext via cadata, as ``build_integration_httpx_verify``
     does in the in-process adapter.
     """
-    if not connection.verify_ssl:
-        return False
-    if connection.ca_certificate and connection.ca_certificate.strip():
-        context = ssl.create_default_context()
-        context.load_verify_locations(cadata=connection.ca_certificate.strip())
-        return context
-    return True
+    return build_http_verify(connection)
 
 
 def _budget_timeout(deadline: float) -> httpx.Timeout:
@@ -153,23 +150,41 @@ class _AapClient:
             httpx.BasicAuth(*connection.basic_auth) if connection.basic_auth else None
         )
 
+    @property
+    def deadline(self) -> float:
+        return self._deadline
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json_body: dict[str, Any] | None = None,
+    ) -> httpx.Response:
+        url = f"{self._connection.base_url}{path}"
+        try:
+            async with asyncio.timeout(max(self._deadline - monotonic(), 0.001)):
+                return await self._client.request(
+                    method,
+                    url,
+                    params=params,
+                    json=json_body,
+                    headers=self._connection.auth_headers,
+                    auth=self._basic_auth or httpx.USE_CLIENT_DEFAULT,
+                    timeout=_budget_timeout(self._deadline),
+                )
+        except TimeoutError as exc:
+            raise httpx.ReadTimeout(
+                "AAP request exceeded the step execution deadline.",
+                request=httpx.Request(method, url),
+            ) from exc
+
     async def get(self, path: str, params: dict[str, Any] | None = None) -> httpx.Response:
-        return await self._client.get(
-            f"{self._connection.base_url}{path}",
-            params=params,
-            headers=self._connection.auth_headers,
-            auth=self._basic_auth or httpx.USE_CLIENT_DEFAULT,
-            timeout=_budget_timeout(self._deadline),
-        )
+        return await self._request("GET", path, params=params)
 
     async def post(self, path: str, json_body: dict[str, Any] | None = None) -> httpx.Response:
-        return await self._client.post(
-            f"{self._connection.base_url}{path}",
-            json=json_body,
-            headers=self._connection.auth_headers,
-            auth=self._basic_auth or httpx.USE_CLIENT_DEFAULT,
-            timeout=_budget_timeout(self._deadline),
-        )
+        return await self._request("POST", path, json_body=json_body)
 
 
 def _cancelled(cancellation: Event | None) -> bool:
@@ -189,6 +204,32 @@ def _describe_organization(organization: str | int) -> str:
         if isinstance(organization, str)
         else f"organization {organization}"
     )
+
+
+def _response_results(
+    response: httpx.Response,
+    what: str,
+    *,
+    failure_code: FailureCode = FailureCode.UPSTREAM_TRANSIENT,
+    retryable: bool = True,
+) -> list[Mapping[str, Any]]:
+    try:
+        payload = response.json()
+        if not isinstance(payload, Mapping):
+            raise TypeError
+        results = payload.get("results", [])
+        if not isinstance(results, list) or any(not isinstance(item, Mapping) for item in results):
+            raise TypeError
+        return results
+    except (ValueError, TypeError, AttributeError):
+        raise _failure(
+            failure_code,
+            f"{what} returned invalid data.",
+            retryable=retryable,
+            outcome="not_started"
+            if failure_code != FailureCode.OUTCOME_UNKNOWN
+            else "not_completed",
+        ) from None
 
 
 async def _lookup_single(
@@ -212,14 +253,7 @@ async def _lookup_single(
             f"{display} lookup failed: HTTP {response.status_code}.",
             retryable=True,
         )
-    try:
-        results = response.json().get("results", [])
-    except ValueError:
-        raise _failure(
-            FailureCode.UPSTREAM_TRANSIENT,
-            f"{display} lookup returned invalid data.",
-            retryable=True,
-        ) from None
+    results = _response_results(response, f"{display} lookup")
     if not results:
         raise _failure(
             FailureCode.NOT_FOUND,
@@ -232,13 +266,47 @@ async def _lookup_single(
             f"Multiple {display}s named '{name}' found in {_describe_organization(organization)}.",
             outcome="not_started",
         )
-    return int(results[0]["id"])
+    try:
+        return int(results[0]["id"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise _failure(
+            FailureCode.REMOTE_REJECTED,
+            f"{display} lookup returned an invalid resource ID.",
+            outcome="not_started",
+        ) from exc
 
 
-async def _with_resolution_retries[T](operation: Callable[[], Awaitable[T]], what: str) -> T:
+def _resolution_timeout(what: str) -> ContainerInvocationError:
+    return _failure(
+        FailureCode.TIMEOUT,
+        f"The AAP workflow step timed out during {what}; the workflow was not launched.",
+        outcome="not_started",
+    )
+
+
+def _raise_if_resolution_expired(
+    deadline: float, what: str, last_error: ContainerInvocationError | None
+) -> None:
+    if monotonic() >= deadline:
+        raise _resolution_timeout(what) from last_error
+
+
+def _resolution_retry_delay(
+    deadline: float, what: str, last_error: ContainerInvocationError | None
+) -> float:
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise _resolution_timeout(what) from last_error
+    return min(RESOLUTION_BACKOFF_SECONDS, remaining)
+
+
+async def _with_resolution_retries[T](
+    operation: Callable[[], Awaitable[T]], what: str, deadline: float
+) -> T:
     """Retry pre-launch reads on transient failures (connection loss included)."""
     last_error: ContainerInvocationError | None = None
     for attempt in range(MAX_RESOLUTION_ATTEMPTS):
+        _raise_if_resolution_expired(deadline, what, last_error)
         try:
             return await operation()
         except httpx.HTTPError as exc:
@@ -258,7 +326,8 @@ async def _with_resolution_retries[T](operation: Callable[[], Awaitable[T]], wha
             type(last_error).__name__ if last_error else "unknown",
             str(last_error)[:200] if last_error else "",
         )
-        await asyncio.sleep(RESOLUTION_BACKOFF_SECONDS)
+        await asyncio.sleep(_resolution_retry_delay(deadline, what, last_error))
+    _raise_if_resolution_expired(deadline, what, last_error)
     raise _failure(
         FailureCode.UPSTREAM_TRANSIENT,
         f"{what} failed after {MAX_RESOLUTION_ATTEMPTS} attempts.",
@@ -278,6 +347,7 @@ async def _resolve_template_id(aap: _AapClient, inputs: AapWfInput) -> int:
             "workflow job template",
         ),
         "workflow job template lookup",
+        aap.deadline,
     )
 
 
@@ -294,6 +364,7 @@ async def _resolve_inventory_id(aap: _AapClient, inputs: AapWfInput) -> int | No
                 "inventory",
             ),
             "inventory lookup",
+            aap.deadline,
         )
     return None
 
@@ -347,25 +418,30 @@ async def _resolve_organization_id(aap: _AapClient, inputs: AapWfInput) -> int:
             f"Organization lookup failed: HTTP {response.status_code}.",
             retryable=True,
         )
-    try:
-        results = response.json().get("results", [])
-    except ValueError:
-        raise _failure(
-            FailureCode.UPSTREAM_TRANSIENT,
-            "Organization lookup returned invalid data.",
-            retryable=True,
-        ) from None
-    if len(results) != 1:
+    results = _response_results(response, "Organization lookup")
+    if not results:
         raise _failure(
             FailureCode.NOT_FOUND,
             f"Organization '{inputs.organization_name}' not found.",
             outcome="not_started",
         )
-    return int(results[0]["id"])
+    if len(results) != 1:
+        raise _failure(
+            FailureCode.REMOTE_REJECTED,
+            f"Multiple organizations named '{inputs.organization_name}' were found.",
+            outcome="not_started",
+        )
+    try:
+        return int(results[0]["id"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise _failure(
+            FailureCode.REMOTE_REJECTED,
+            "Organization lookup returned an invalid organization ID.",
+            outcome="not_started",
+        ) from exc
 
 
-async def _resolve_label_id(aap: _AapClient, name: str, org_id: int) -> int:
-    """Return one label id, creating the label when AAP does not have it yet."""
+async def _lookup_label_results(aap: _AapClient, name: str, org_id: int) -> list[Mapping[str, Any]]:
     response = await aap.get(f"{AAP_API_PREFIX}/labels/", {"name": name, "organization": org_id})
     if response.status_code in (401, 403, 404):
         raise _map_status_error(response.status_code, f"label '{name}' lookup")
@@ -375,29 +451,71 @@ async def _resolve_label_id(aap: _AapClient, name: str, org_id: int) -> int:
             f"Label '{name}' lookup failed: HTTP {response.status_code}.",
             retryable=True,
         )
+    return _response_results(response, "Label lookup")
+
+
+def _existing_label_id(name: str, results: list[Mapping[str, Any]]) -> int:
     try:
-        results = response.json().get("results", [])
-    except ValueError:
-        raise _failure(
-            FailureCode.UPSTREAM_TRANSIENT, "Label lookup returned invalid data."
-        ) from None
-    if results:
         return int(results[0]["id"])
-    # Label does not exist — create it (AAP's on-launch behavior).
+    except (KeyError, TypeError, ValueError) as exc:
+        raise _failure(
+            FailureCode.REMOTE_REJECTED,
+            f"Label '{name}' lookup returned an invalid label ID.",
+            outcome="not_started",
+        ) from exc
+
+
+async def _resolve_label_creation_conflict(aap: _AapClient, name: str, org_id: int) -> int:
+    retry = await aap.get(f"{AAP_API_PREFIX}/labels/", {"name": name, "organization": org_id})
+    if retry.status_code in LAUNCH_RETRYABLE_STATUSES or retry.status_code >= 500:
+        raise _failure(
+            FailureCode.UPSTREAM_TRANSIENT,
+            f"Label '{name}' lookup after a creation conflict failed: HTTP {retry.status_code}.",
+            retryable=True,
+        )
+    results = (
+        _response_results(retry, "Label lookup after a creation conflict")
+        if retry.status_code == 200
+        else []
+    )
+    if not results:
+        raise _failure(FailureCode.REMOTE_REJECTED, f"Label '{name}' creation conflicted.")
+    return int(results[0]["id"])
+
+
+async def _create_label(aap: _AapClient, name: str, org_id: int) -> int:
     create = await aap.post(f"{AAP_API_PREFIX}/labels/", {"name": name, "organization": org_id})
     if create.status_code == 409:
-        retry = await aap.get(f"{AAP_API_PREFIX}/labels/", {"name": name, "organization": org_id})
-        results = retry.json().get("results", []) if retry.status_code == 200 else []
-        if not results:
-            raise _failure(FailureCode.REMOTE_REJECTED, f"Label '{name}' creation conflicted.")
-        return int(results[0]["id"])
+        return await _resolve_label_creation_conflict(aap, name, org_id)
+    if create.status_code == 429 or create.status_code >= 500:
+        raise _failure(
+            FailureCode.UPSTREAM_TRANSIENT,
+            f"Label '{name}' creation failed: HTTP {create.status_code}.",
+            retryable=True,
+        )
     if create.status_code not in (200, 201):
         raise _map_status_error(create.status_code, f"label '{name}' creation")
-    return int(create.json()["id"])
+    try:
+        return int(create.json()["id"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise _failure(
+            FailureCode.REMOTE_REJECTED,
+            f"Label '{name}' creation returned an invalid label ID.",
+            outcome="not_started",
+        ) from exc
 
 
-async def _template_organization_id(aap: _AapClient, template_id: int) -> int:
-    """Derive the label organization from the selected template's detail."""
+async def _resolve_label_id(aap: _AapClient, name: str, org_id: int) -> int:
+    """Return one label id, creating the label when AAP does not have it yet."""
+    results = await _lookup_label_results(aap, name, org_id)
+    if results:
+        return _existing_label_id(name, results)
+    # Label does not exist — create it (AAP's on-launch behavior).
+    return await _create_label(aap, name, org_id)
+
+
+async def _template_details(aap: _AapClient, template_id: int) -> Mapping[str, Any]:
+    """Read template settings needed before launch."""
     response = await aap.get(f"{AAP_API_PREFIX}/workflow_job_templates/{template_id}/")
     if response.status_code in (401, 403, 404):
         raise _map_status_error(response.status_code, "workflow job template detail")
@@ -408,13 +526,26 @@ async def _template_organization_id(aap: _AapClient, template_id: int) -> int:
             retryable=True,
         )
     try:
-        organization = response.json().get("organization")
+        details = response.json()
     except ValueError:
         raise _failure(
             FailureCode.UPSTREAM_TRANSIENT,
             "Workflow job template detail lookup returned invalid data.",
             retryable=True,
         ) from None
+    if not isinstance(details, Mapping):
+        raise _failure(
+            FailureCode.REMOTE_REJECTED,
+            f"Workflow job template {template_id} returned invalid detail data.",
+            outcome="not_started",
+        )
+    return details
+
+
+async def _template_organization_id(aap: _AapClient, template_id: int) -> int:
+    """Derive the label organization from the selected template's detail."""
+    details = await _template_details(aap, template_id)
+    organization = details.get("organization")
     if not isinstance(organization, int):
         raise _failure(
             FailureCode.REMOTE_REJECTED,
@@ -438,12 +569,13 @@ async def _resolve_label_ids(aap: _AapClient, inputs: AapWfInput, template_id: i
         return []
     if inputs.organization_id is not None or inputs.organization_name is not None:
         org_id = await _with_resolution_retries(
-            lambda: _resolve_organization_id(aap, inputs), "organization lookup"
+            lambda: _resolve_organization_id(aap, inputs), "organization lookup", aap.deadline
         )
     else:
         org_id = await _with_resolution_retries(
             lambda: _template_organization_id(aap, template_id),
             "workflow job template detail lookup",
+            aap.deadline,
         )
     label_ids: list[int] = []
     for name in inputs.labels:
@@ -496,22 +628,29 @@ async def _find_token_job(aap: _AapClient, template_id: int, token: str) -> int 
             "The AAP workflow launch response was lost and the reconciliation "
             f"lookup failed: HTTP {response.status_code}.",
         )
+    results = _response_results(
+        response,
+        "The AAP workflow launch reconciliation lookup",
+        failure_code=FailureCode.OUTCOME_UNKNOWN,
+        retryable=False,
+    )
+
+    matches: list[int] = []
     try:
-        results = response.json().get("results", [])
-    except ValueError:
+        for job in results:
+            extra_vars = job.get("extra_vars")
+            if isinstance(extra_vars, str):
+                try:
+                    extra_vars = json.loads(extra_vars)
+                except ValueError:
+                    continue
+            if isinstance(extra_vars, dict) and extra_vars.get(LAUNCH_TOKEN_EXTRA_VAR) == token:
+                matches.append(int(job["id"]))
+    except (KeyError, TypeError, ValueError) as exc:
         raise _failure(
             FailureCode.OUTCOME_UNKNOWN,
-            "The AAP workflow launch response was lost and the reconciliation "
-            "lookup returned invalid data.",
-        ) from None
-
-    matches = [
-        int(job["id"])
-        for job in results
-        if isinstance(job, dict)
-        and isinstance(job.get("extra_vars"), dict)
-        and job["extra_vars"].get(LAUNCH_TOKEN_EXTRA_VAR) == token
-    ]
+            "AAP returned an invalid job during launch reconciliation.",
+        ) from exc
     if not matches:
         return None
     if len(matches) > 1:
@@ -552,7 +691,7 @@ async def _launch_attempt(
     launch_url: str,
     body: dict[str, Any],
     template_id: int,
-    token: str,
+    token: str | None,
 ) -> int:
     """POST one launch attempt. Never re-POSTs after an uncertain outcome."""
     try:
@@ -565,30 +704,46 @@ async def _launch_attempt(
             retryable=True,
         ) from exc
     except httpx.HTTPError:
-        # The POST may have been sent — reconcile via the token. Adopt a
-        # matching job; never adopt on status alone, never re-POST.
-        return await _reconcile_launch(aap, template_id, token, "sent but its response was lost")
+        # The POST may have been sent. Reconcile only when the template accepts
+        # the internal extra-var; never blindly re-POST.
+        if token is not None:
+            return await _reconcile_launch(
+                aap, template_id, token, "sent but its response was lost"
+            )
+        raise _failure(
+            FailureCode.OUTCOME_UNKNOWN,
+            "The AAP workflow launch response was lost; the workflow may have been created.",
+        ) from None
 
     if response.status_code in AMBIGUOUS_LAUNCH_STATUSES:
         # A received 5xx does not prove rejection — a proxy can time out after
         # AAP accepted and created the job. Reconcile like a lost response.
-        return await _reconcile_launch(
-            aap, template_id, token, f"rejected with an ambiguous HTTP {response.status_code}"
+        if token is not None:
+            return await _reconcile_launch(
+                aap, template_id, token, f"returned ambiguous HTTP {response.status_code}"
+            )
+        raise _failure(
+            FailureCode.OUTCOME_UNKNOWN,
+            "AAP returned an ambiguous response to the workflow launch; "
+            "the workflow may have been created.",
         )
     if response.status_code == 429:
-        # Throttled before acceptance — the launch did not happen.
+        # AAP rejected the request before creating a workflow; retry is safe.
         raise _failure(
-            FailureCode.REMOTE_REJECTED,
+            FailureCode.UPSTREAM_TRANSIENT,
             "Workflow job template launch rejected: HTTP 429.",
+            retryable=True,
         )
     if response.status_code >= 400:
         raise _map_status_error(response.status_code, "workflow job template launch")
     try:
         job_id = int(response.json()["id"])
-    except (ValueError, KeyError) as exc:
+    except (ValueError, KeyError, TypeError) as exc:
+        if token is not None:
+            return await _reconcile_launch(aap, template_id, token, "returned an invalid response")
         raise _failure(
-            FailureCode.REMOTE_REJECTED,
-            "Workflow job template launch returned no job id.",
+            FailureCode.OUTCOME_UNKNOWN,
+            "AAP accepted the workflow launch but returned no usable job id.",
         ) from exc
     logger.info(
         "Launched AAP workflow job template (template_id=%s, job_id=%s)", template_id, job_id
@@ -623,7 +778,14 @@ async def _launch(
         )
     template_id = await _resolve_template_id(aap, inputs)
     inventory_id = await _resolve_inventory_id(aap, inputs)
-    label_ids = await _resolve_label_ids(aap, inputs, template_id)
+    label_ids = await _with_resolution_retries(
+        lambda: _resolve_label_ids(aap, inputs, template_id), "label resolution", deadline
+    )
+    details = await _with_resolution_retries(
+        lambda: _template_details(aap, template_id),
+        "workflow job template detail lookup",
+        deadline,
+    )
 
     body = _build_launch_body(inputs, inventory_id)
     if label_ids:
@@ -646,10 +808,13 @@ async def _launch(
             "during pre-launch resolution.",
             outcome="not_started",
         )
-    # The launch carries a unique correlation token used to reconcile an
-    # uncertain (lost or ambiguous) response without re-POSTing.
-    token = uuid.uuid4().hex
-    body["extra_vars"] = {**merged_extra_vars, LAUNCH_TOKEN_EXTRA_VAR: token}
+    # Arbitrary launch extra_vars require Prompt on Launch. Do not break
+    # templates that accept only their configured variables; use correlation
+    # recovery when the template advertises the prompt capability.
+    accepts_extra_vars = details.get("ask_variables_on_launch") is True
+    token = uuid.uuid4().hex if accepts_extra_vars else None
+    if token is not None:
+        body["extra_vars"] = {**merged_extra_vars, LAUNCH_TOKEN_EXTRA_VAR: token}
     job_id = await _launch_attempt(aap, launch_url, body, template_id, token)
     return job_id, template_id
 
@@ -695,7 +860,18 @@ async def _fetch_workflow_job(aap: _AapClient, status_url: str, job_id: int) -> 
             FailureCode.REMOTE_REJECTED,
             f"Workflow job status poll failed: HTTP {response.status_code}.",
         )
-    job_data: dict[str, Any] = response.json()
+    try:
+        job_data = response.json()
+    except ValueError as exc:
+        raise _failure(
+            FailureCode.REMOTE_REJECTED,
+            f"AAP returned invalid status data for workflow job {job_id}.",
+        ) from exc
+    if not isinstance(job_data, dict) or not isinstance(job_data.get("status"), str):
+        raise _failure(
+            FailureCode.REMOTE_REJECTED,
+            f"AAP returned an invalid status response for workflow job {job_id}.",
+        )
     return job_data
 
 
@@ -718,6 +894,17 @@ def _record_poll_error(
             f"times. Last error: {last_error}",
         ) from exc
     return consecutive_errors, last_error
+
+
+async def _wait_for_next_poll(deadline: float, cancellation: Event | None) -> None:
+    """Wait no longer than the poll interval, checking deadline and cancel often."""
+    wait_until = min(POLL_INTERVAL_SECONDS, max(deadline - monotonic(), 0.0))
+    end = monotonic() + wait_until
+    while not _cancelled(cancellation):
+        remaining = end - monotonic()
+        if remaining <= 0:
+            return
+        await asyncio.sleep(min(0.25, remaining))
 
 
 async def _poll_parent(
@@ -746,7 +933,7 @@ async def _poll_parent(
             job_data = await _fetch_workflow_job(aap, status_url, job_id)
         except httpx.HTTPError as exc:
             consecutive_errors, last_error = _record_poll_error(job_id, consecutive_errors, exc)
-            await asyncio.sleep(POLL_INTERVAL_SECONDS)
+            await _wait_for_next_poll(deadline, cancellation)
             continue
 
         consecutive_errors = 0
@@ -755,12 +942,15 @@ async def _poll_parent(
         if isinstance(status, str) and status.lower() in TERMINAL_STATUSES:
             logger.info("AAP workflow job reached terminal status (job_id=%s)", job_id)
             return job_data
-        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+        await _wait_for_next_poll(deadline, cancellation)
 
 
 def _result_from_job_data(job_data: dict[str, Any], job_id: int, base_url: str) -> AapWfOutput:
     status = str(job_data.get("status", "")).lower()
     job_url = build_workflow_job_url(base_url, job_id)
+    artifacts = job_data.get("artifacts")
+    if not isinstance(artifacts, dict):
+        artifacts = {}
     if status in FAILURE_STATUSES:
         # Completed observation of a failed parent: the failed branch of the
         # result union (recorded decision for AAP-98908).
@@ -769,7 +959,7 @@ def _result_from_job_data(job_data: dict[str, Any], job_id: int, base_url: str) 
             workflow_job_id=job_id,
             workflow_job_url=job_url,
             workflow_job_status=status,
-            artifacts=job_data.get("artifacts") or {},
+            artifacts=artifacts,
             created=job_data.get("created"),
             started=job_data.get("started"),
             finished=job_data.get("finished"),
@@ -780,7 +970,7 @@ def _result_from_job_data(job_data: dict[str, Any], job_id: int, base_url: str) 
         workflow_job_id=job_id,
         workflow_job_url=job_url,
         workflow_job_status=status,
-        artifacts=job_data.get("artifacts") or {},
+        artifacts=artifacts,
         created=job_data.get("created") or "",
         started=job_data.get("started") or "",
         finished=job_data.get("finished") or "",

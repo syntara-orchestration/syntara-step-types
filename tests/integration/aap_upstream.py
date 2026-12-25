@@ -95,6 +95,21 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._json(200, {"results": []})
             return
+        if (
+            path.startswith(f"{API}/workflow_job_templates/")
+            and path.endswith("/")
+            and not path.endswith("/jobs/")
+        ):
+            template_id = int(path.rstrip("/").rsplit("/", 1)[-1])
+            self._json(
+                200,
+                {
+                    "id": template_id,
+                    "organization": 1,
+                    "ask_variables_on_launch": True,
+                },
+            )
+            return
         if path.startswith(f"{API}/workflow_job_templates/") and path.endswith("/jobs/"):
             # The executor's token key must round-trip for reconciliation. A
             # freshly launched job reports as pre-terminal until polling starts.

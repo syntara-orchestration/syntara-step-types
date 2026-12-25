@@ -49,6 +49,15 @@ def _job(status: str, **extra: object) -> dict:
 
 
 def _launch_route(**kwargs: object) -> object:
+    # Every launch reads template capabilities before building the request.
+    # Default to Prompt on Launch so tests that exercise token reconciliation
+    # use a template that accepts extra_vars.
+    respx.get(f"{PREFIX}/workflow_job_templates/42/").mock(
+        return_value=httpx.Response(
+            200,
+            json={"id": 42, "organization": 1, "ask_variables_on_launch": True},
+        )
+    )
     return respx.post(f"{PREFIX}/workflow_job_templates/42/launch/").mock(**kwargs)
 
 
@@ -178,26 +187,29 @@ def test_missing_template_is_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
-    ("status_code", "expected_code"),
+    ("status_code", "expected_code", "retryable"),
     [
-        (401, FailureCode.AUTHENTICATION_FAILED),
-        (403, FailureCode.AUTHORIZATION_FAILED),
-        (404, FailureCode.NOT_FOUND),
+        (401, FailureCode.AUTHENTICATION_FAILED, False),
+        (403, FailureCode.AUTHORIZATION_FAILED, False),
+        (404, FailureCode.NOT_FOUND, False),
         # 500/502/503/504 are ambiguous (reconciled separately); 429 is a
         # throttle before acceptance — the launch did not happen.
-        (429, FailureCode.REMOTE_REJECTED),
+        (429, FailureCode.UPSTREAM_TRANSIENT, True),
     ],
 )
 @respx.mock
 def test_launch_rejection_mapping(
-    monkeypatch: pytest.MonkeyPatch, status_code: int, expected_code: FailureCode
+    monkeypatch: pytest.MonkeyPatch,
+    status_code: int,
+    expected_code: FailureCode,
+    retryable: bool,
 ) -> None:
     _fast_polls(monkeypatch)
     _launch_route(return_value=httpx.Response(status_code, json={}))
     with pytest.raises(ContainerInvocationError) as exc_info:
         execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
     assert exc_info.value.code == expected_code
-    assert exc_info.value.retryable is False
+    assert exc_info.value.retryable is retryable
 
 
 @respx.mock
@@ -449,12 +461,13 @@ def test_ambiguous_5xx_launch_adopts_correlated_job(
 
 @respx.mock
 def test_launch_429_is_still_remote_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    """429 is a throttle before acceptance — the launch did not happen."""
+    """429 is a retryable throttle before acceptance."""
     _fast_polls(monkeypatch)
     launch = _launch_route(return_value=httpx.Response(429, json={}))
     with pytest.raises(ContainerInvocationError) as exc_info:
         execute_aap_wf(AapWfInput(workflow_job_template_id=42), CONNECTION)
-    assert exc_info.value.code == FailureCode.REMOTE_REJECTED
+    assert exc_info.value.code == FailureCode.UPSTREAM_TRANSIENT
+    assert exc_info.value.retryable is True
     assert launch.call_count == 1
 
 
@@ -834,11 +847,16 @@ def test_launch_completing_after_deadline_reports_outcome_unknown(
     act on the id — instead of a bare TIMEOUT leaving a running workflow.
     """
     _fast_polls(monkeypatch)
-    # Fake clock: deadline starts at t=0 with timeout=1; the launch POST
-    # completes after the budget has expired.
-    clock = iter([0.0, 0.5, 10.0, 10.0, 10.0])
-    monkeypatch.setattr(executor, "monotonic", lambda: next(clock))
-    _launch_route(return_value=httpx.Response(201, json={"id": 7}))
+    # Fake clock: resolution and the launch start within budget, then the
+    # launch response arrives after the budget expires.
+    now = [0.0]
+    monkeypatch.setattr(executor, "monotonic", lambda: now[0])
+
+    def _late_launch(request: httpx.Request) -> httpx.Response:
+        now[0] = 10.0
+        return httpx.Response(201, json={"id": 7})
+
+    _launch_route(side_effect=_late_launch)
 
     with pytest.raises(ContainerInvocationError) as exc_info:
         execute_aap_wf(AapWfInput(workflow_job_template_id=42, timeout=1), CONNECTION)

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Mapping
 
+from syntara_aap_common import AAP_CREDENTIAL_NAME, to_step_failure
 from syntara_plugin.runtime import (
     ActionStep,
     ContainerInvocationError,
@@ -15,21 +17,62 @@ from syntara_plugin.runtime import (
     StepFailure,
 )
 
+from ._auth import resolve_aap_connection, validate_aap_integration
 from ._models import AAPJobTemplateInput, AAPJobTemplateOutput
 from .executor import (
     AAPAuthenticationError,
     AAPAuthorizationError,
     AAPCancelledError,
     AAPExecutionError,
+    AAPInputError,
+    AAPNotFoundError,
     AAPOutcomeUnknownError,
     AAPPolicyError,
     AAPTimeoutError,
     execute_aap_job_template,
 )
 
-_AAP_CREDENTIAL_ID = "syntara.aap.auth"
 # Keep Execute RPC capacity available for Health and Cancel control calls.
 _EXECUTE_SEMAPHORE = threading.Semaphore(8)
+
+
+def _aap_error_to_step_failure(exc: AAPExecutionError) -> StepFailure:
+    if isinstance(exc, AAPCancelledError):
+        code, category, retryable = ErrorCode.CANCELLED, ErrorCategory.CANCELLED, False
+    elif isinstance(exc, AAPTimeoutError):
+        code, category, retryable = ErrorCode.TIMEOUT_EXCEEDED, ErrorCategory.TIMEOUT, False
+    elif isinstance(exc, AAPPolicyError):
+        code, category, retryable = ErrorCode.POLICY_DENIED, ErrorCategory.POLICY, False
+    elif isinstance(exc, AAPAuthenticationError):
+        code, category, retryable = (
+            ErrorCode.AUTHENTICATION_FAILED,
+            ErrorCategory.AUTHENTICATION,
+            False,
+        )
+    elif isinstance(exc, AAPAuthorizationError):
+        code, category, retryable = (
+            ErrorCode.AUTHORIZATION_FAILED,
+            ErrorCategory.AUTHORIZATION,
+            False,
+        )
+    elif isinstance(exc, AAPNotFoundError):
+        code, category, retryable = ErrorCode.NOT_FOUND, ErrorCategory.DEPENDENCY, False
+    elif isinstance(exc, AAPInputError):
+        code, category, retryable = ErrorCode.INVALID_INPUT, ErrorCategory.VALIDATION, False
+    elif isinstance(exc, AAPOutcomeUnknownError):
+        code, category, retryable = ErrorCode.UNKNOWN, ErrorCategory.UNKNOWN, False
+    elif exc.retryable:
+        code, category, retryable = ErrorCode.DEPENDENCY_FAILED, ErrorCategory.DEPENDENCY, True
+    else:
+        code, category, retryable = ErrorCode.BUSINESS_RULE_FAILED, ErrorCategory.BUSINESS, False
+    return StepFailure(
+        1,
+        str(exc),
+        str(exc),
+        code=code.value,
+        category=category,
+        retryable=retryable,
+    )
 
 
 class AAPJobTemplateStep(ActionStep[AAPJobTemplateInput, AAPJobTemplateOutput]):
@@ -47,10 +90,9 @@ class AAPJobTemplateStep(ActionStep[AAPJobTemplateInput, AAPJobTemplateOutput]):
             )
         try:
             try:
-                if context.cancelled:
-                    raise AAPCancelledError("AAP job execution was cancelled before starting.")
+                integration = validate_aap_integration(context.runtime_context)
                 try:
-                    credential_value = context.credential(_AAP_CREDENTIAL_ID).read()
+                    credential_value = context.credential(AAP_CREDENTIAL_NAME).read()
                 except CredentialAccessError as exc:
                     raise ContainerInvocationError(
                         FailureCode.POLICY_DENIED,
@@ -58,76 +100,26 @@ class AAPJobTemplateStep(ActionStep[AAPJobTemplateInput, AAPJobTemplateOutput]):
                         retryable=False,
                         outcome="not_started",
                     ) from exc
-                if not isinstance(credential_value, dict):
-                    raise AAPPolicyError("The configured AAP credential is invalid.")
+                if not isinstance(credential_value, Mapping):
+                    raise ContainerInvocationError(
+                        FailureCode.POLICY_DENIED,
+                        "The configured AAP credential is invalid.",
+                        retryable=False,
+                        outcome="not_started",
+                    )
+                connection = resolve_aap_connection(integration, credential_value)
                 return execute_aap_job_template(
                     inputs,
-                    context.runtime_context,
-                    credential_value,
+                    connection,
                     context.cancellation,
                     partial_result_reporter=lambda data: context.report_partial_result(
                         data, is_last=True
                     ),
                 )
-            except ContainerInvocationError:
-                raise
+            except ContainerInvocationError as exc:
+                raise to_step_failure(exc) from exc
             except AAPExecutionError as exc:
-                if isinstance(exc, AAPCancelledError):
-                    code, category, retryable = (
-                        ErrorCode.CANCELLED,
-                        ErrorCategory.CANCELLED,
-                        False,
-                    )
-                elif isinstance(exc, AAPTimeoutError):
-                    code, category, retryable = (
-                        ErrorCode.TIMEOUT_EXCEEDED,
-                        ErrorCategory.TIMEOUT,
-                        False,
-                    )
-                elif isinstance(exc, AAPPolicyError):
-                    code, category, retryable = (
-                        ErrorCode.POLICY_DENIED,
-                        ErrorCategory.POLICY,
-                        False,
-                    )
-                elif isinstance(exc, AAPAuthenticationError):
-                    code, category, retryable = (
-                        ErrorCode.AUTHENTICATION_FAILED,
-                        ErrorCategory.AUTHENTICATION,
-                        False,
-                    )
-                elif isinstance(exc, AAPAuthorizationError):
-                    code, category, retryable = (
-                        ErrorCode.AUTHORIZATION_FAILED,
-                        ErrorCategory.AUTHORIZATION,
-                        False,
-                    )
-                elif isinstance(exc, AAPOutcomeUnknownError):
-                    code, category, retryable = (
-                        ErrorCode.UNKNOWN,
-                        ErrorCategory.UNKNOWN,
-                        False,
-                    )
-                elif exc.retryable:
-                    code, category, retryable = (
-                        ErrorCode.DEPENDENCY_FAILED,
-                        ErrorCategory.DEPENDENCY,
-                        True,
-                    )
-                else:
-                    code, category, retryable = (
-                        ErrorCode.BUSINESS_RULE_FAILED,
-                        ErrorCategory.BUSINESS,
-                        False,
-                    )
-                raise StepFailure(
-                    1,
-                    str(exc),
-                    str(exc),
-                    code=code.value,
-                    category=category,
-                    retryable=retryable,
-                ) from exc
+                raise _aap_error_to_step_failure(exc) from exc
         finally:
             _EXECUTE_SEMAPHORE.release()
 

@@ -21,8 +21,6 @@ from syntara_node_aap_wf._auth import (
     validate_aap_integration,
 )
 from syntara_node_aap_wf._result import (
-    MAX_RESULT_BYTES,
-    TRUNCATION_MARKER_KEY,
     bound_result_size,
     build_workflow_job_url,
 )
@@ -40,6 +38,15 @@ _VALID_RUNTIME_CONTEXT = {
     "aapEndpoint": "https://aap.example.com",
     "aapVerifySsl": True,
 }
+
+
+def _mock_template_details() -> None:
+    respx.get("https://aap.example.com/api/controller/v2/workflow_job_templates/42/").mock(
+        return_value=httpx.Response(
+            200,
+            json={"id": 42, "organization": 1, "ask_variables_on_launch": True},
+        )
+    )
 
 
 def _credential_context(
@@ -179,9 +186,8 @@ class TestBoundResultSize:
         )
         bounded = bound_result_size(output)
         assert bounded.artifacts == {"small": "x"}
-        assert TRUNCATION_MARKER_KEY not in bounded.artifacts
 
-    def test_truncation_keeps_identity_fields_and_marks_dropped(self) -> None:
+    def test_oversized_result_fails_without_dropping_artifacts(self) -> None:
         big_a = "a" * 600_000
         big_b = "b" * 600_000
         output = AapWfOutput(
@@ -192,13 +198,13 @@ class TestBoundResultSize:
             finished="2026-01-01T00:00:02Z",
             artifacts={"big_a": big_a, "big_b": big_b},
         )
-        bounded = bound_result_size(output)
-        assert bounded.workflow_job_id == 7
-        assert bounded.created is not None
-        assert len(json.dumps(bounded.model_dump(mode="json"))) <= MAX_RESULT_BYTES
-        marker = bounded.artifacts[TRUNCATION_MARKER_KEY]
-        assert isinstance(marker, list)
-        assert len(marker) == 1  # only the largest key needed dropping
+        original_artifacts = dict(output.artifacts)
+        with pytest.raises(ContainerInvocationError) as exc_info:
+            bound_result_size(output)
+        assert exc_info.value.code == FailureCode.POLICY_DENIED
+        assert exc_info.value.retryable is False
+        assert output.workflow_job_id == 7
+        assert output.artifacts == original_artifacts
 
     def test_result_over_limit_without_artifacts_is_terminal(self) -> None:
         output = AapWfOutput(
@@ -322,6 +328,7 @@ class TestAapWfStepRun:
         context = _credential_context(
             {"token": "secret-token"}, partial_result_reporter=capture_partial_result
         )
+        _mock_template_details()
         respx.post(
             "https://aap.example.com/api/controller/v2/workflow_job_templates/42/launch/"
         ).mock(return_value=httpx.Response(201, json={"id": 7}))
@@ -367,6 +374,7 @@ class TestAapWfStepRun:
         step = AapWfStep()
         token = "super-secret-token-value"
         context = _credential_context({"token": token})
+        _mock_template_details()
         respx.post(
             "https://aap.example.com/api/controller/v2/workflow_job_templates/42/launch/"
         ).mock(return_value=httpx.Response(401, json={}))
