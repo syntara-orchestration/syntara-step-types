@@ -1,6 +1,6 @@
 # Red Hat UBI base per the Konflux allowed registries;
 # mirrors script-python's builder/venv pattern.
-FROM registry.access.redhat.com/ubi9/python-312:9.9@sha256:808aa8b97c56ff055beafc58f3bb37557ec422f97dcb78740434c04586d829a7 AS builder
+FROM registry.access.redhat.com/ubi9/python-312:9.9-1798008879@sha256:808aa8b97c56ff055beafc58f3bb37557ec422f97dcb78740434c04586d829a7 AS builder
 
 USER 0
 WORKDIR /app
@@ -52,7 +52,7 @@ RUN /app/.venv/bin/python -m pip wheel --no-cache-dir --no-deps \
         --no-deps /tmp/wheels/*.whl \
     && rm -rf /tmp/requirements.txt /tmp/wheels
 
-FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:cefb10a01046bcbe82749dac7ec0a3ec94e6795a046ef92b32d5348b804cd5c7 AS runtime
+FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9-1798043925@sha256:cefb10a01046bcbe82749dac7ec0a3ec94e6795a046ef92b32d5348b804cd5c7 AS runtime
 
 USER 0
 WORKDIR /app
