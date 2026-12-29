@@ -14,7 +14,13 @@ from typing import Any
 from urllib.parse import parse_qsl, urlparse, urlsplit, urlunsplit
 
 import httpx
-from syntara_plugin.runtime import ContainerInvocationError, FailureCode
+from syntara_plugin.runtime import (
+    ContainerInvocationError,
+    ErrorCategory,
+    ErrorResult,
+    FailureCode,
+    StepFailure,
+)
 
 from ._models import HttpInput, HttpOutput
 
@@ -22,6 +28,7 @@ from ._models import HttpInput, HttpOutput
 # - JSON encoding overhead (quotes, escaping)
 # - Result envelope (status_code, headers, elapsed fields)
 _MAX_RESPONSE_BYTES = 819_200  # 800 KB
+_MAX_ERROR_RESPONSE_BYTES = 32_768
 _RETRYABLE_STATUS = frozenset({429, 502, 503, 504})
 _MAX_REDIRECTS = 10
 _CLOUD_METADATA_IPS = frozenset(
@@ -41,6 +48,12 @@ _CLOUD_METADATA_HOSTNAMES = frozenset(
 )
 _IPV4_UNSPECIFIED_NETWORK = ipaddress.IPv4Network("0.0.0.0/8")
 _KUBERNETES_INTERNAL_SUFFIX = ".svc.cluster.local"
+
+
+class HttpErrorResult(ErrorResult):
+    """A failed upstream response with the fields exposed by the HTTP step."""
+
+    output: HttpOutput
 
 
 def _is_cloud_metadata_address(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -447,7 +460,6 @@ async def _execute_http_request(
             elapsed = time.time() - start
             status_code = response.status_code
             response_headers = dict(response.headers)
-            reason_phrase = response.reason_phrase
 
     except httpx.TimeoutException as exc:
         raise ContainerInvocationError(
@@ -466,16 +478,6 @@ async def _execute_http_request(
             outcome="not_completed",
         ) from exc
 
-    if status_code >= HTTPStatus.BAD_REQUEST:
-        retryable = status_code in _RETRYABLE_STATUS
-        code = FailureCode.UPSTREAM_TRANSIENT if retryable else FailureCode.REMOTE_REJECTED
-        raise ContainerInvocationError(
-            code,
-            f"HTTP {status_code} {reason_phrase}",
-            retryable=retryable,
-            outcome="not_completed",
-        )
-
     # Validate complete serialized result size to prevent SDK ABI_VIOLATION (PR #8 review fix)
     # Use actual serialization instead of estimation to handle all JSON types correctly
     # (int, bool, None, list, dict, str) and account for exact escaping overhead
@@ -487,6 +489,23 @@ async def _execute_http_request(
     }
     actual_size = len(json.dumps(result_dict))
 
+    if status_code >= HTTPStatus.BAD_REQUEST:
+        retryable = status_code in _RETRYABLE_STATUS
+        message = f"HTTP {status_code}"
+        if actual_size > _MAX_ERROR_RESPONSE_BYTES:
+            result_dict.update(body=None, headers={})
+        raise StepFailure(
+            1,
+            message,
+            error_result=HttpErrorResult(
+                message=message,
+                code="DEPENDENCY_FAILED" if retryable else "BUSINESS_RULE_FAILED",
+                category=ErrorCategory.DEPENDENCY if retryable else ErrorCategory.BUSINESS,
+                retryable=retryable,
+                output=HttpOutput.model_validate(result_dict),
+            ),
+        )
+
     if actual_size > 1_048_576:  # 1 MiB SDK limit
         raise ContainerInvocationError(
             FailureCode.POLICY_DENIED,
@@ -495,9 +514,4 @@ async def _execute_http_request(
             outcome="not_completed",
         )
 
-    return HttpOutput(
-        status_code=status_code,
-        body=body,
-        headers=response_headers,
-        elapsed=elapsed,
-    )
+    return HttpOutput.model_validate(result_dict)

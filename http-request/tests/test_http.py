@@ -13,9 +13,16 @@ import pytest
 import respx
 from syntara_node_http_request import HttpInput, HttpMethod, HttpRequestStep
 from syntara_node_http_request.__main__ import create_bindings
-from syntara_plugin.runtime import ErrorCode, ExecutionContext, FailureCode, StepFailure
+from syntara_plugin.runtime import (
+    ErrorCode,
+    ExecutionContext,
+    FailureCode,
+    StepExecutor,
+    StepFailure,
+)
 from syntara_plugin.runtime.credential_callback import CallbackCredentialProvider
 from syntara_plugin.runtime.protocol import container_pb2
+from syntara_plugin.testing import build_execution_context, invoke_step_in_container
 
 
 @pytest.fixture
@@ -359,24 +366,56 @@ def test_text_response_body(step: HttpRequestStep, context: ExecutionContext, mo
     assert output.body == "hello world"
 
 
+@pytest.mark.parametrize(
+    ("status", "code", "retryable"),
+    [(401, ErrorCode.BUSINESS_RULE_FAILED, False), (503, ErrorCode.DEPENDENCY_FAILED, True)],
+)
 @respx.mock
-def test_404_raises_non_retryable(
-    step: HttpRequestStep, context: ExecutionContext, mock_dns
-) -> None:
-    respx.get("https://93.184.216.34/missing").mock(return_value=httpx.Response(404))
-    with pytest.raises(StepFailure) as exc_info:
-        step.run(HttpInput(url="https://example.com/missing"), context)
-    assert exc_info.value.code == ErrorCode.BUSINESS_RULE_FAILED.value
-    assert not exc_info.value.retryable
+def test_http_failure_carries_upstream_response(context, mock_dns, status, code, retryable) -> None:
+    respx.get("https://93.184.216.34/failure").mock(
+        return_value=httpx.Response(status, json={"marker": "upstream"})
+    )
+    executor = StepExecutor(create_bindings().binding("syntara.http-request.http-request"))
+    result = executor.execute({"url": "https://example.com/failure"}, context)
+
+    assert result.status_code == 1
+    assert result.error_result.code == code
+    assert result.error_result.retryable is retryable
+    response = result.error_result.model_dump()["output"]
+    assert response["status_code"] == status
+    assert response["body"] == {"marker": "upstream"}
+    assert response["headers"]["content-type"] == "application/json"
 
 
+@pytest.mark.parametrize("echo_secret", [False, True])
 @respx.mock
-def test_503_raises_retryable(step: HttpRequestStep, context: ExecutionContext, mock_dns) -> None:
-    respx.get("https://93.184.216.34/flaky").mock(return_value=httpx.Response(503))
-    with pytest.raises(StepFailure) as exc_info:
-        step.run(HttpInput(url="https://example.com/flaky"), context)
-    assert exc_info.value.code == ErrorCode.DEPENDENCY_FAILED.value
-    assert exc_info.value.retryable
+def test_sdk_wire_checks_http_failure_output(mock_dns, tmp_path, echo_secret) -> None:
+    credential_name = "syntara.http.credential"
+    token = "synthetic-private-http-token"
+    credential = tmp_path / "credential.json"
+    credential.write_text(json.dumps({"auth_type": "bearer", "bearer_token": token}))
+    context = build_execution_context(
+        credential_directory=tmp_path, credential_file_paths={credential_name: str(credential)}
+    )
+    respx.get("https://93.184.216.34/failure").mock(
+        return_value=httpx.Response(401, json={"marker": token if echo_secret else "upstream"})
+    )
+    binding = create_bindings().binding("syntara.http-request.http-request")
+
+    outcome = invoke_step_in_container(
+        binding,
+        {"url": "https://example.com/failure", "credential_name": credential_name},
+        context=context,
+    )
+
+    if echo_secret:
+        assert outcome.raw is None
+        assert token not in str(outcome.raised)
+        assert outcome.raised is not None
+        assert outcome.raised.code is FailureCode.ABI_VIOLATION
+    else:
+        assert outcome.raw.error_result["output"]["status_code"] == 401
+        assert outcome.raw.error_result["output"]["body"] == {"marker": "upstream"}
 
 
 @respx.mock
