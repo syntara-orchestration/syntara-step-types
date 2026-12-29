@@ -17,6 +17,7 @@ import httpx
 from syntara_plugin.runtime import (
     ContainerInvocationError,
     ErrorCategory,
+    ErrorCode,
     ErrorResult,
     FailureCode,
     StepFailure,
@@ -499,7 +500,7 @@ async def _execute_http_request(
             message,
             error_result=HttpErrorResult(
                 message=message,
-                code="DEPENDENCY_FAILED" if retryable else "BUSINESS_RULE_FAILED",
+                code=ErrorCode.DEPENDENCY_FAILED if retryable else ErrorCode.BUSINESS_RULE_FAILED,
                 category=ErrorCategory.DEPENDENCY if retryable else ErrorCategory.BUSINESS,
                 retryable=retryable,
                 output=HttpOutput.model_validate(result_dict),
